@@ -5,8 +5,8 @@ The current build is significantly more stable, but you may or may not run into 
 # Laika:Aged Through Blood Archipelago Randomizer
 A *Laika: Aged Through Blood* mod for the [Archipelago multi-game randomizer system](https://archipelago.gg).
 
-# Status (as of September 2026)
-Thanks to the support and assistance of many, we have officially released our biggest update that fixes a lot of old stability issues. More testing is required, but we're rapidly approaching a potentially official stable build!
+# Status
+[Laika AP v0.1.8](https://github.com/ItsSeras/Laika-Aged-Through-Blood-Archipelago/releases/tag/v-0.1.8) adds campfire recipes, randomized shop purchases, shrine checks and a new way to win. Thank you to everyone who tested, shared saves and reported issues!
 
 # Contact
 For questions, feedback, or discussion related to the randomizer, please visit the "`Laika: Aged Through Blood`" thread in the [Archipelago Discord server](https://discord.com/channels/731205301247803413/1491947867345129522), or message me (`@itsseras`) directly on Discord.
@@ -23,14 +23,14 @@ Nearly everything from Map purchases from Renato, cassette tapes, bike upgrades,
 
 Depending on your `yaml` options, you can either receive weapons outright, or you can receive materials to craft the weapon instead.
 
-The end goal is still to put an end to the final boss before they [SPOILER]. In the future, alternate win conditions are planned. (Example: Mother of the Year Award, Getting the Band Back Together, Master Chef, etc etc).
+The default game has four ways to win. Defeat the Two-Beak God, collect all seven Puppy Gifts, finish the six Wastelander band quests, or discover all 17 campfire recipes. Any **one** of these wins the game. Choose your goals and how many you need in the player YAML.
 
 # Installation
 ### Prerequisites
 - Make sure you have Laika: Aged Through Blood installed.
 - Download the [latest version of BepInEx](https://github.com/BepInEx/BepInEx/releases) for your respective system (for most Windows users, that will be the file called BepInEx_win_x64_X.X.X.X.zip)
 - Install the core Archipelago tools from [Archipelago's Github Releases page](https://github.com/ArchipelagoMW/Archipelago/releases). On that page, scroll down to the "Assets" section for the release you want, click on the appropriate installer for your system to start downloading it (for most Windows users, that will be the file called Setup.Archipelago.X.Y.Z.exe), then run it.
-- Go to the top of this repository. There should be five files: `LaikaMod.dll`, `Archipelago.MultiClient.Net.dll`, `Newtonsoft.Json.dll`, `laika_aged_through_blood.apworld`, and `LaikaAgedThroughBlood.yaml`. Download these five files.
+- Download these five files from the [latest release](https://github.com/ItsSeras/Laika-Aged-Through-Blood-Archipelago/releases/latest) under **Assets** — `LaikaMod.dll`, `Archipelago.MultiClient.Net.dll`, `Newtonsoft.Json.dll`, `laika_aged_through_blood.apworld`, and `LaikaAgedThroughBlood.yaml`. Save your own copy of the YAML before editing.
 
 ### Archipelago tools setup
 - Go to your Archipelago installation folder. Typically that will be `C:\ProgramData\Archipelago`.
@@ -54,6 +54,55 @@ For a more complex multiworld, you'd put one `.yaml` file in the `\Players` fold
 - Launch the game and hit the `Play` button. If you see "Archipelago Edition" under the title alongside a version number on the bottom left, then congrats! You successfully installed the Laika Archipelago mod!
 
 [This video](https://youtu.be/-YUsdD3nlbU) may assist with installation if you are unfamiliar with installing BepInEx or modding Unity games.
+
+## Connect from the save screen
+
+Highlight your save, press **F1** and turn on Archipelago. For a new room, use a fresh save.
+
+| Field | Server running on this PC | Room on the Archipelago website |
+| --- | --- | --- |
+| Host | `127.0.0.1` | `archipelago.gg` or the host shown on the room page |
+| Port | The port in the server console, usually `38281` | The room page's port |
+| Slot Name | The exact player name from the YAML | The exact player name from the YAML |
+| Password | Leave blank unless the room has a password | Leave blank unless the room has a password |
+
+Keep a local server open while playing. `0.0.0.0` and `[::]` in its console describe where it listens. On another computer on your home network, use the server computer's LAN address.
+
+Click **Connect** and look below **Disconnect** for **Connected Successfully!** or an explanation. You can cancel a pending login with **Disconnect**. Disconnect before editing a live connection. If you lose the connection, check that the room is running and the port is current. The title screen keeps the recent activity log hidden.
+
+# Campfires, shops and travel in 0.1.8
+
+Use the matching mod and world for new seeds. Existing rooms keep their original locations. Install the new DLL with the game closed. Room hosts only need the new world when generating a new seed.
+
+New seeds default to 224 checks. Turning off recipe checks removes 17. Turning off the randomized starter removes one more. Changes to the pool and location list take effect when you generate a new seed.
+
+- **Vanilla saves** - Turn off Archipelago for that slot with F1 at save select. Gameplay hooks, item delivery, DeathLink, viscera protection, shop changes, skips and AP shortcuts stay off. Disconnecting alone keeps offline AP play enabled. Turning AP off preserves whatever is already in the native save.
+- **Campfires** — Discover a dish at any campfire for one check. Each dish counts once. Set `recipe_checks: false` to remove all 17 checks. Recipes have no fixed map squares in Universal Tracker. Try `/explain Recipe: Carajillo` for an ingredient combination.
+- **Cooking** — Each meal rolls a random buff, including repeat dishes. The result shows the dish you made and the effect you will get when you eat it. Ingredients and discoveries still follow the recipe. Set `randomize_cooking_buffs: false` for each dish's usual effect. This setting works independently of recipe checks and filler.
+- **Recipe buffs** - A `Random Recipe Buff` applies a temporary effect directly, without using ingredients or teaching a dish. Both AP buffs and randomized meals favor unused effect types. If all are active, they refresh a compatible effect without weakening it. Look for the green `[AP] Granted:` prefix and lemon-yellow buff details in Recent AP Activity. Set `recipe_buffs: false` to remove this filler.
+- **Victory** — By default, complete **any one** of Bosses, Puppy Gifts, Wastelanders or Recipes to win. The Recipes goal counts all 17 different dishes by default, even with checks off. Set `recipe_goal_amount` from 1 to 17, or remove `recipes` from `goals` to exclude it. Set `goal_amount` from 1 to the number of enabled categories (up to 4).
+- **First weapon** — Set `randomize_first_weapon: true` (the new default) to roll a guaranteed local Pistol, Sniper Rifle or Machine Gun at Jakob. That weapon arrives ready to use in both modes. In Crafting it takes the place of its blueprint and unique part. The Pistol can turn up elsewhere. Weapons sent early wait for the tutorial handoff, and defeating A Hundred Hungry Beaks recovers a missed check.
+- **Maps and tapes** — `map_checks` and `cassette_checks` control locations. `map_items` and `cassette_items` control rewards. All four default to true. Turn off the checks to collect that category normally. Turn off only its rewards to keep the original pickup and send a check. Turn off both for vanilla behavior.
+- **Zoot and Zoey** — Each of the 29 purchases checks a location. Buying a tier opens the next one even if its upgrade went to someone else. Receiving an upgrade never closes an offer. Zoot's four bag upgrades and two weapon slots are progressive. With `viscera_protection: all_deaths`, all six purchases still count, but only the two weapon slots enter the pool. Zoey shows Level 2 for guns you own. A separate craft offer can still send a check without giving you a duplicate gun. Each weapon has three levels in the pool.
+- **Crafting** — A weapon marked **Craft + AP** still requires its blueprint and matching part. The purchase builds the weapon and sends a check. **AP check** purchases only send a check. I kept the normal prices and common materials and omitted unique parts on offers that do not build a weapon. The preview follows `automatic_purchase_hints`.
+- **Legacy shops** — Set `zoot_zoey_legacy: true` for manual upgrades. This removes the purchase locations, weapon levels and capacity upgrades from randomization. The existing weapon mode still controls base weapons.
+- **Shrines** — Tap or hold interact at a large bone shrine for one check per destination. Travel and viewing the map do not count. Set `teleport_shrine_checks: false` to remove all 14 checks.
+- **Travel** — Select a discovered shrine on the regular map. Click empty map space to deselect it. The game still checks for a candle and asks for confirmation, or uses Maya's pendant. Set `teleport_anywhere: false` to travel only from a shrine. At save select, press **F1** and cycle **Teleport Anywhere** between local on, local off and the YAML setting. The room supplies its value on connection. This setting is saved per slot.
+- **Viscera** — Random packs roll 100 to 500 in steps of 100 when the seed is created. Explicit starting packs keep their named value. Set `randomize_viscera: false` for fixed 300 filler.
+- **A Heart for Poochie** — Pick up the flower after Woodcrawler to open the exit. Puppy also needs the actual AP flower. The quest can stay open while other checks become available.
+
+# Troubleshooting LaikaMod 0.1.8
+
+If something goes wrong, press **Ctrl + Shift + F7** while it is happening. Copy `BepInEx/LogOutput.log` before restarting. Include the last action you took and the approximate time. Review the log for personal details before sharing. Keep your save files and AP slot JSON private.
+
+- **Room reopened on another port** — Update the port and reconnect with the same host, seed, team, player name and slot. Load the matching save. The mod keeps your receipt history and retries checks recorded for this run. If the log reports a different save or seed, stop and verify the room.
+- **Missing Renato purchase from an older build** — Load the matching AP save while connected. Press **Ctrl + Shift + F10** once to preview missing purchases. Review the list in the log. Repeat within 15 seconds only if every listed purchase belongs to this AP run. This sends the missing checks without buying the maps again. Receiving a map from AP only reveals its graphics.
+- **Gift already placed at home** — Revisit the original pickup area and wait a few seconds after loading. Look for the location ID and server confirmation in the log.
+- **Mina's brother** — The jar pickup and receiving the randomized jar are separate. Once the pickup is recorded, you can leave. Check your AP inventory if the quest still needs the jar.
+
+F7 and F8 show a short confirmation on screen. **Ctrl + Shift + F8** is a manual recovery action for a missing Rage and Sorrow check on a save where the quest is already complete. For a doubled enemy report, use **Ctrl + Shift + F7** while both enemies are visible and include the scene and spawner counts.
+
+For more detail, set `VerboseLogging = true` under `[Diagnostics]` in `BepInEx/config/com.seras.laikaap.cfg` while the game is closed. Turn it off again after reproducing the issue. **Ctrl + Shift + F9** still writes the detailed chapter audit.
 
 # Other Suggested Mods and Tools
 Universal Tracker is supported! I highly recommend to use it alongside `Laika: Aged Through Blood`. You can find the instructions on how to install it [here!](https://discord.com/channels/731205301247803413/1367270230635839539)

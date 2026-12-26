@@ -19,12 +19,8 @@ public partial class ArchipelagoClientManager
         {
             string cmd = ReadStringProperty(packet, "Cmd", "cmd");
             string packetType = ReadStringProperty(packet, "PacketType");
-            string messageType = ReadStringProperty(packet, "MessageType");
-
-            LaikaMod.LogInfo(
-                $"AP PACKET DEBUG: received packet type={packet.GetType().FullName}, " +
-                $"cmd='{cmd}', packetType='{packetType}', messageType='{messageType}'"
-            );
+            if (LaikaMod.VerboseDiagnostics)
+                LaikaMod.LogInfo($"Received AP packet {packet.GetType().Name} ({cmd}).");
 
             bool isSetReply =
                 string.Equals(cmd, "SetReply", StringComparison.OrdinalIgnoreCase) ||
@@ -33,13 +29,7 @@ public partial class ArchipelagoClientManager
 
             if (isSetReply)
             {
-                object keyObject = ReadObjectProperty(packet, "Key", "key");
-                object valueObject = ReadObjectProperty(packet, "Value", "value");
-
-                LaikaMod.LogInfo(
-                    $"UT MAP SETREPLY: key={keyObject}, value={valueObject}, packetType={packet.GetType().FullName}"
-                );
-
+                if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo("Tracker update acknowledged.");
                 return;
             }
 
@@ -66,7 +56,7 @@ public partial class ArchipelagoClientManager
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(cmd))
+            if (LaikaMod.VerboseDiagnostics && string.IsNullOrWhiteSpace(cmd))
             {
                 DumpObjectShape("AP PACKET DEBUG: packet with blank cmd", packet);
             }

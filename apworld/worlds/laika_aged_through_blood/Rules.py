@@ -1,9 +1,11 @@
-from worlds.generic.Rules import set_rule, forbid_item
+from worlds.generic.Rules import set_rule as apply_rule, forbid_item
+from .Locations import RECIPE_INGREDIENTS, enabled_location
 
 from .Options import (
     GOAL_CATEGORY_BOSSES,
     GOAL_CATEGORY_PUPPY_GIFTS,
     GOAL_CATEGORY_WASTELANDERS,
+    GOAL_CATEGORY_RECIPES,
     PUPPY_GIFT_ITEM_NAMES,
     WASTELANDER_QUEST_LOCATIONS,
 )
@@ -17,15 +19,25 @@ BOSS_GOAL_LOCATIONS = {
     "Two-Beak God": "Boss Defeated: Two-Beak God",
 }
 
-# v0.1.7: Crafting needs the Poochie chapter gate to reach the Bones supply
-# in Where Rock Bleeds. Direct weapons do not need crafting-resource access.
+# v0.1.76: Bones access follows the physical Flower check route.
+# Direct weapons do not need crafting-resource access.
+def has_flower_check_access(state, player) -> bool:
+    """Own-slot confirmed Flower check in UT; reachable pickup route in generation."""
+    if getattr(state.multiworld, "generation_is_fake", False):
+        from .Locations import LOCATION_TABLE
+        world = state.multiworld.worlds[player]
+        checked = getattr(world, "_laika_server_checked_locations", frozenset())
+        return LOCATION_TABLE["Key Item: Heartglaze Flower"] in checked
+    return state.can_reach_location("Key Item: Heartglaze Flower", player)
+
+
 def has_shotgun_access(state, player) -> bool:
     return (
         state.has("Shotgun (Weapon)", player)
         or (
             state.has("Blueprint: Shotgun", player)
             and state.has("Weapon Crafting Material: Rusty Spring", player)
-            and state.can_reach_location("Quest Complete: A Heart for Poochie", player)
+            and has_flower_check_access(state, player)
         )
     )
 
@@ -43,12 +55,90 @@ def can_reach_loc(state, player, name: str) -> bool:
     return state.can_reach_location(name, player)
 
 
+# Each tier opens after buying the preceding recipe. Receiving a level never
+# buys a recipe. UT can distinguish reaching the counter from actually paying.
+SHOP_PREVIOUS = {
+    "Zoot: Viscera Bag Upgrade 2": "Zoot: Viscera Bag Upgrade 1",
+    "Zoot: Viscera Bag Upgrade 3": "Zoot: Viscera Bag Upgrade 2",
+    "Zoot: Viscera Bag Upgrade 4": "Zoot: Viscera Bag Upgrade 3",
+    "Zoot: Weapon Slot Upgrade 2": "Zoot: Weapon Slot Upgrade 1",
+    "Zoey: Pistol Level 3": "Zoey: Pistol Level 2",
+    "Zoey: Pistol Level 4": "Zoey: Pistol Level 3",
+    "Zoey: Shotgun Level 3": "Zoey: Shotgun Level 2",
+    "Zoey: Shotgun Level 4": "Zoey: Shotgun Level 3",
+    "Zoey: Sniper Rifle Level 3": "Zoey: Sniper Rifle Level 2",
+    "Zoey: Sniper Rifle Level 4": "Zoey: Sniper Rifle Level 3",
+    "Zoey: Machine Gun Level 3": "Zoey: Machine Gun Level 2",
+    "Zoey: Machine Gun Level 4": "Zoey: Machine Gun Level 3",
+    "Zoey: Rocket Launcher Level 3": "Zoey: Rocket Launcher Level 2",
+    "Zoey: Rocket Launcher Level 4": "Zoey: Rocket Launcher Level 3",
+    "Zoey: Crossbow Level 3": "Zoey: Crossbow Level 2",
+    "Zoey: Crossbow Level 4": "Zoey: Crossbow Level 3",
+}
+
+SHRINE_REQUIREMENTS = {
+    "Teleport Shrine: Camp": [],
+    "Teleport Shrine: Where Birds Lurk": [("flower_check",)],
+    "Teleport Shrine: Where Doom Fell": [],
+    "Teleport Shrine: Where Iron Caresses the Sky": [],
+    "Teleport Shrine: Ancestors - Lower": [],
+    "Teleport Shrine: Ancestors - Upper": [("item", "Bike Upgrade: Dash")],
+    "Teleport Shrine: Mines Entrance": [],
+    "Teleport Shrine: Mines Laboratory": [("pit_items",)],
+    "Teleport Shrine: Seaport Entrance": [],
+    "Teleport Shrine: Lighthouse": [("radio_route",)],
+    "Teleport Shrine: Big Tree Entrance": [],
+    "Teleport Shrine: Big Tree Library": [("item", "Bike Upgrade: Hook"), ("shotgun",)],
+    "Teleport Shrine: Big Tree Summit": [("item", "Bike Upgrade: Hook"), ("shotgun",)],
+    "Teleport Shrine: Floating City": [],
+}
+
+CRAFTING_PARTS = {
+    "Shotgun": ("Blueprint: Shotgun", "Weapon Crafting Material: Rusty Spring"),
+    "Sniper Rifle": ("Blueprint: Sniper", "Weapon Crafting Material: Magnifying Glass"),
+    "Machine Gun": ("Blueprint: Machine Gun", "Weapon Crafting Material: Titanium Plates"),
+    "Rocket Launcher": ("Blueprint: Rocket Launcher", "Weapon Crafting Material: Missile"),
+}
+
+
+def shop_requirements(world, name):
+    # I use the physical flower for access to farmable crafting resources.
+    requirements = [("flower_check",)]
+    if name in SHOP_PREVIOUS:
+        requirements.append(("purchase", SHOP_PREVIOUS[name]))
+    if name.startswith("Zoey: "):
+        weapon = name[6:].removeprefix("Craft ").split(" Level ")[0]
+        upgrade = " Level " in name
+        starter = world.first_weapon == f"{weapon} (Weapon)"
+        if upgrade and not world.weapon_owned_upgrades and weapon != "Pistol":
+            requirements.append(("purchase", f"Zoey: Craft {weapon}"))
+        if world.options.weapon_mode.current_key == "crafting" and weapon in CRAFTING_PARTS and not starter:
+            requirements.extend(("item", part) for part in CRAFTING_PARTS[weapon])
+            if upgrade and world.weapon_owned_upgrades:
+                requirements.append(("purchase", f"Zoey: Craft {weapon}"))
+        elif upgrade and world.weapon_owned_upgrades and (weapon != "Pistol" or world.first_weapon):
+            requirements.append(("item", f"{weapon} (Weapon)"))
+    return requirements
+
+
+def check_available(state, player, name):
+    if getattr(state.multiworld, "generation_is_fake", False):
+        from .Locations import LOCATION_TABLE
+        world = state.multiworld.worlds[player]
+        return LOCATION_TABLE[name] in getattr(world, "_laika_server_checked_locations", ())
+    return state.can_reach_location(name, player)
+
+
 def set_rules(world):
     player = world.player
     mw = world.multiworld
 
     def loc(name: str):
-        return mw.get_location(name, player)
+        return mw.get_location(name, player) if enabled_location(world, name) else None
+
+    def set_rule(target, rule):
+        if target is not None:
+            apply_rule(target, rule)
 
     def ent(name: str):
         return mw.get_entrance(name, player)
@@ -79,6 +169,9 @@ def set_rules(world):
     if world.options.weapon_mode.current_key == "crafting":
         forbid_item(loc("Quest Complete: Old Warfare"), "Key Item: Heartglaze Flower", player)
 
+    # Explicit own-item safeguard, including minimal accessibility.
+    forbid_item(loc("Quest Complete: A Heart for Poochie"), "Key Item: Heartglaze Flower", player)
+
     # Main opening
     # Vanilla provides the Pistol + reflect before Hundred Hungry Beaks,
     # so the boss does not need an additional AP item requirement.
@@ -97,11 +190,13 @@ def set_rules(world):
         loc("Quest Complete: A Heart for Poochie"),
         lambda state: (
             can_reach_loc(state, player, "Quest Complete: Rage and Sorrow")
+            and has_flower_check_access(state, player)
             and has(state, player, "Key Item: Heartglaze Flower")
         )
     )
 
-    # Starting Jakob collection cassettes should not be sphere 1.
+    # Starting Jakob collection cassettes require the post-Rage route.
+    # Story order alone does not force a later item-progression sphere.
     for name in [
         "Cassette Tape: Bloody Sunset",
         "Cassette Tape: Playing in the Sun",
@@ -137,11 +232,11 @@ def set_rules(world):
         lambda state: can_reach_loc(state, player, "Boss Defeated: A Long Lost Woodcrawler")
     )
 
-    # War chapter requires Rage and Sorrow + A Heart for Poochie.
+    # v0.1.76: War chapter uses Rage + the physical Flower check route.
     def war_chapter(state) -> bool:
         return (
             can_reach_loc(state, player, "Quest Complete: Rage and Sorrow")
-            and can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            and has_flower_check_access(state, player)
         )
 
     def has_dash_access(state) -> bool:
@@ -166,12 +261,12 @@ def set_rules(world):
         Access to the actionable Radio Silence / Where Water Glistened route.
 
         The player needs:
-        - A Heart for Poochie completed
+        - Physical Heartglaze Flower pickup (server-confirmed in live UT)
         - Shotgun access
         - Either Dash OR both harpoon repair parts
         """
         return (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
             and has_radio_silence_route(state)
         )
@@ -183,6 +278,32 @@ def set_rules(world):
             and has(state, player, "Key Item: 2nd Key To The Pit")
             and has(state, player, "Key Item: 3rd Key To The Pit")
         )
+
+    def meets_purchase_or_shrine_requirement(state, requirement):
+        kind = requirement[0]
+        if kind == "flower_check":
+            return has_flower_check_access(state, player)
+        if kind == "purchase":
+            return check_available(state, player, requirement[1])
+        if kind == "item":
+            return has(state, player, requirement[1])
+        if kind == "pit_items":
+            return has_all_pit_access_items(state)
+        if kind == "radio_route":
+            return has_radio_silence_route(state)
+        if kind == "shotgun":
+            return has_shotgun_access(state, player)
+        raise ValueError(f"Unknown Laika requirement {kind!r}")
+
+    for location in mw.get_locations(player):
+        if location.name.startswith(("Zoot: ", "Zoey: ")):
+            requirements = shop_requirements(world, location.name)
+        else:
+            requirements = SHRINE_REQUIREMENTS.get(location.name)
+        if requirements:
+            set_rule(location, lambda state, reqs=requirements: all(
+                meets_purchase_or_shrine_requirement(state, req) for req in reqs
+            ))
 
     for name in [
         "Radio Silence: Destroy Antenna 1",
@@ -204,7 +325,7 @@ def set_rules(world):
         set_rule(
             loc(name),
             lambda state: (
-                can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+                has_flower_check_access(state, player)
                 and can_reach_loc(state, player, "Quest Complete: The Bonehead's Hook")
                 and has(state, player, "Bike Upgrade: Hook")
                 and has_shotgun_access(state, player)
@@ -326,7 +447,7 @@ def set_rules(world):
         lambda state: post_rage(state)
     )
 
-    # War chapter opens after A Heart for Poochie.
+    # v0.1.76: War chapter opens through the physical Flower check route.
     # This is the point where the broader wasteland starts becoming traversable.
     set_two_way_region_rule(
         "Where Our Bikes Growl",
@@ -432,6 +553,20 @@ def set_rules(world):
         )
     )
 
+    # The chapter routes read a location in a different region. The first
+    # search can reach the fork before it has visited the flower or the mine.
+    # Revisit just these exits when their dependencies open.
+    for destination in ("Where Doom Fell", "Where the Waves Die"):
+        mw.register_indirect_condition(
+            loc("Key Item: Heartglaze Flower").parent_region,
+            ent(f"Where Our Bikes Growl -> {destination}"),
+        )
+    for dependency in ("Quest Complete: Diplomacy", "Boss Defeated: A Caterpillar Made of Sadness"):
+        mw.register_indirect_condition(
+            loc(dependency).parent_region,
+            ent("Where Our Ancestors Rest -> Floating City"),
+        )
+
     # Late-game Floating route.
     set_two_way_region_rule(
         "Where Our Ancestors Rest",
@@ -472,7 +607,7 @@ def set_rules(world):
     set_rule(
         loc("Key Item: Mountainheart Card"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
         )
     )
 
@@ -526,7 +661,7 @@ def set_rules(world):
     set_rule(
         loc("Quest Complete: The Bonehead's Hook"),
         lambda state:
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
             and has(state, player, "Bike Upgrade: Hook")
     )
@@ -534,7 +669,7 @@ def set_rules(world):
     set_rule(
         loc("Key Item: Hook Head"),
         lambda state:
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
             and has(state, player, "Bike Upgrade: Hook")
     )
@@ -542,7 +677,7 @@ def set_rules(world):
     set_rule(
         loc("Key Item: Hook Body"),
         lambda state:
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
             and has(state, player, "Bike Upgrade: Hook")
     )
@@ -556,7 +691,8 @@ def set_rules(world):
     set_rule(
         loc("Quest Complete: Childless"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: Diplomacy")
+            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            and can_reach_loc(state, player, "Quest Complete: Diplomacy")
             and can_reach_loc(state, player, "Quest Complete: Radio Silence")
             and can_reach_loc(state, player, "Quest Complete: The Big Tree")
         )
@@ -748,7 +884,7 @@ def set_rules(world):
         loc("Quest Complete: The Last Erhu"),
         lambda state: (
             can_reach_loc(state, player, "Quest Complete: Desperately in Need of Music")
-            and can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            and has_flower_check_access(state, player)
             and can_reach_loc(state, player, "Quest Complete: The Bonehead's Hook")
             and has_hook_access(state)
             and has_shotgun_access(state, player)
@@ -768,7 +904,7 @@ def set_rules(world):
     set_rule(
         loc("Quest Complete: Desperately in Need of Music"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has(state, player, "Key Item: Guitar Strings")
         )
     )
@@ -786,7 +922,7 @@ def set_rules(world):
         loc("Quest Complete: Oooo Ooo Oo O Ooo"),
         lambda state: (
             can_reach_loc(state, player, "Quest Complete: Desperately in Need of Music")
-            and can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            and has_flower_check_access(state, player)
             and has_dash_access(state)
             and has(state, player, "Key Item: Ultra Fast Cough Syrup")
         )
@@ -877,7 +1013,7 @@ def set_rules(world):
         set_rule(
             loc(water_glistened_ship_map),
             lambda state: (
-                can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+                has_flower_check_access(state, player)
                 and has_shotgun_access(state, player)
                 and has_radio_silence_route(state)
             )
@@ -886,7 +1022,7 @@ def set_rules(world):
     set_rule(
         loc("Map Piece: Where the Waves Die (Left)"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
         )
     )
@@ -894,7 +1030,7 @@ def set_rules(world):
     set_rule(
         loc("Map Piece: Where the Waves Die (Right)"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
         )
     )
@@ -903,7 +1039,7 @@ def set_rules(world):
     set_rule(
         loc("Map Piece: Where Water Glistened (Borders)"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
         )
     )
@@ -911,7 +1047,7 @@ def set_rules(world):
     set_rule(
         loc("Puppy Gift: Great-Great-Grandma's Novella"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
         )
     )
@@ -920,7 +1056,7 @@ def set_rules(world):
     set_rule(
         loc("Weapon Crafting Material: Magnifying Glass"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and has_hook_access(state)
         )
     )
@@ -952,7 +1088,7 @@ def set_rules(world):
     ]:
         set_rule(
             loc(name),
-            lambda state: can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            lambda state: has_flower_check_access(state, player)
         )
 
     # ===== Shotgun-gated post-Heartglaze collectibles =====
@@ -963,7 +1099,7 @@ def set_rules(world):
         set_rule(
             loc(name),
             lambda state: (
-                can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+                has_flower_check_access(state, player)
                 and has_shotgun_access(state, player)
             )
         )
@@ -979,7 +1115,7 @@ def set_rules(world):
         set_rule(
             loc(name),
             lambda state: (
-                can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+                has_flower_check_access(state, player)
                 and has_shotgun_access(state, player)
             )
         )
@@ -991,16 +1127,14 @@ def set_rules(world):
         set_rule(loc(name), lambda state: post_diplomacy(state))
 
     set_rule(
+        # The parent region is the entire requirement for this pickup.
         loc("Cassette Tape: The Last Tear"),
-        lambda state: (
-            can_reach_loc(state, player, "Boss Defeated: A Long Lost Woodcrawler")
-            and has_shotgun_access(state, player)
-        )
+        lambda state: True
     )
  
     set_rule(
         loc("Cassette Tape: Through the Wind"),
-        lambda state: can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+        lambda state: has_flower_check_access(state, player)
     )
 
     # ===== Later chapter collectibles =====
@@ -1056,7 +1190,7 @@ def set_rules(world):
         loc("Weapon Crafting Material: Missile"),
         lambda state: (
             has_dash_access(state)
-            and can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            and has_flower_check_access(state, player)
             and has_shotgun_access(state, player)
         )
     )
@@ -1108,7 +1242,7 @@ def set_rules(world):
     set_rule(
         loc("Key Item: Erhu Strings"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and can_reach_loc(state, player, "Quest Complete: The Bonehead's Hook")
             and has_hook_access(state)
             and has_shotgun_access(state, player)
@@ -1128,7 +1262,7 @@ def set_rules(world):
     set_rule(
         loc("Key Item: Fogg's Drumstick"),
         lambda state: (
-            can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+            has_flower_check_access(state, player)
             and can_reach_loc(state, player, "Quest Complete: Desperately in Need of Music")
         )
     )
@@ -1221,7 +1355,7 @@ def set_rules(world):
 
     set_rule(
         loc("Puppy Gift: Tangerine Tree"),
-        lambda state: can_reach_loc(state, player, "Quest Complete: A Heart for Poochie")
+        lambda state: has_flower_check_access(state, player)
     )
 
     set_rule(
@@ -1308,6 +1442,16 @@ def set_rules(world):
         )
         return completed >= required_wastelanders
 
+    def recipes_goal_complete(state) -> bool:
+        if GOAL_CATEGORY_RECIPES not in enabled_goals:
+            return False
+        # Ingredients come from world pickups. Never require random filler.
+        # With checks on, UT knows the discovered dishes even after cooking.
+        if world.options.recipe_checks.value:
+            return sum(check_available(state, player, dish) for dish in RECIPE_INGREDIENTS) >= int(
+                world.options.recipe_goal_amount.value)
+        return state.can_reach_region("Where Doom Fell", player)
+
     def laika_goal_complete(state) -> bool:
         completed_categories = 0
 
@@ -1318,6 +1462,9 @@ def set_rules(world):
             completed_categories += 1
 
         if wastelanders_goal_complete(state):
+            completed_categories += 1
+
+        if recipes_goal_complete(state):
             completed_categories += 1
 
         return completed_categories >= required_goal_categories

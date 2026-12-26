@@ -32,7 +32,7 @@ public partial class LaikaMod
 
         // A stalled receipt cursor can catch up after scene reconciliation
         // already delivered and vanilla consumed a quest item. Do not refund it.
-        if (item.Kind == ItemKind.KeyItem && WasVanillaConsumedAPItem(item.Kind, item.Id))
+        if ((item.Kind == ItemKind.KeyItem || item.Kind == ItemKind.PuppyTreat) && WasVanillaConsumedAPItem(item.Kind, item.Id))
         {
             LogInfo($"{sourceTag}: acknowledged already-consumed AP quest item {item.Id}.");
             return true;
@@ -44,15 +44,21 @@ public partial class LaikaMod
 
         try
         {
-            LogInfo($"{sourceTag}: processing {item}");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: processing {item}");
 
             switch (item.Kind)
             {
+                case ItemKind.RecipeBuff:
+                    return GrantRecipeBuff(item);
+
                 case ItemKind.Currency:
                     return TryGrantCurrency(item, sourceTag);
 
                 case ItemKind.Weapon:
                     return TryGrantWeapon(item, sourceTag);
+
+                case ItemKind.Capacity:
+                    return GrantCapacity(item);
 
                 case ItemKind.WeaponUpgrade:
                     return TryGrantWeaponUpgrade(item, sourceTag);
@@ -165,7 +171,7 @@ public partial class LaikaMod
 
     internal static bool IsSaveTrackedConsumable(ItemKind kind)
     {
-        return kind == ItemKind.Currency || kind == ItemKind.Ingredient || kind == ItemKind.Material;
+        return kind == ItemKind.RecipeBuff || kind == ItemKind.Currency || kind == ItemKind.Ingredient || kind == ItemKind.Material;
     }
 
     private static bool PrepareAPConsumableGrant(
@@ -251,8 +257,9 @@ public partial class LaikaMod
         }
 
         APConsumableJournal previous = SessionState.ConsumableJournal;
-        if (previous != null && previous.SessionIdentityKey == SessionState.SessionIdentityKey)
+        if (previous != null && ArchipelagoClientManager.SameSession(previous.SessionIdentityKey, SessionState.SessionIdentityKey))
         {
+            previous.SessionIdentityKey = SessionState.SessionIdentityKey;
             if (previous.Receipts == null)
                 previous.Receipts = new List<APConsumableReceipt>();
             return previous;
@@ -321,14 +328,30 @@ public partial class LaikaMod
 
     private static string APConsumableMarker(string identity, int index)
     {
-        return "__LAIKA_AP_CONSUMABLE_V1__|" + identity + "|" +
+        return ConsumablePrefix + identity + "|" +
             index.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private const string ConsumablePrefix = "__LAIKA_AP_CONSUMABLE_V1__|";
+
+    // v0.1.77 may already have written a second set of receipt keys. Compare
+    // only matching receipt indexes. Never add up, refund or remove old grants.
+    internal static bool MatchesReceipt(string id, string marker)
+    {
+        if (id == marker) return true;
+        if (id == null || !id.StartsWith(ConsumablePrefix, StringComparison.Ordinal)) return false;
+        int end = id.LastIndexOf('|'), expected = marker.LastIndexOf('|');
+        return end > ConsumablePrefix.Length && expected > ConsumablePrefix.Length &&
+            id.Length - end == marker.Length - expected &&
+            string.CompareOrdinal(id, end, marker, expected, id.Length - end) == 0 &&
+            ArchipelagoClientManager.SameSession(id.Substring(ConsumablePrefix.Length, end - ConsumablePrefix.Length),
+                marker.Substring(ConsumablePrefix.Length, expected - ConsumablePrefix.Length));
     }
 
     private static bool HasAPConsumableMarker(SaveData save, string marker)
     {
         return save != null && save.values != null &&
-            save.values.Exists(value => value != null && value.id == marker);
+            save.values.Exists(value => value != null && MatchesReceipt(value.id, marker));
     }
 
     internal static void EnqueueMissingAPConsumableReceipts()
@@ -481,13 +504,18 @@ public partial class LaikaMod
         }
 
         bool alreadyOwned = inventory.HasWeapon(item.Id);
-        LogInfo($"{sourceTag}: weapon {item.Id}, alreadyOwned={alreadyOwned}");
+        if (VerboseDiagnostics) LogInfo($"{sourceTag}: weapon {item.Id}, alreadyOwned={alreadyOwned}");
 
         if (alreadyOwned)
         {
             LogInfo($"{sourceTag}: skipping weapon {item.Id} because player already owns it.");
             return true;
         }
+
+        // Every AddWeapon can flip the alarm, even a starting shotgun.
+        // Let the tutorial hand out its own pistol before delivering AP weapons.
+        if (SessionState != null && SessionState.APEnabled && !CompletedFlag("G_GUN_RECEIVED"))
+            return false;
 
         bool addResult = inventory.AddWeapon(item.Id);
         LogInfo($"{sourceTag}: AddWeapon({item.Id}) returned {addResult}");
@@ -515,7 +543,7 @@ public partial class LaikaMod
     // an AP upgrade amount of 3 should move it to internal level 3, which is displayed level 4.
     internal static bool TryGrantWeaponUpgrade(PendingItem item, string sourceTag)
     {
-        LogInfo($"{sourceTag}: granting {item.DisplayName}");
+        if (VerboseDiagnostics) LogInfo($"{sourceTag}: granting {item.DisplayName}");
 
         var weaponsInventory = Singleton<WeaponsInventory>.Instance;
         if (weaponsInventory == null)
@@ -534,11 +562,11 @@ public partial class LaikaMod
         try
         {
             bool alreadyOwned = weaponsInventory.HasWeapon(item.Id);
-            LogInfo($"{sourceTag}: weapon upgrade target {item.Id}, alreadyOwned={alreadyOwned}");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: weapon upgrade target {item.Id}, alreadyOwned={alreadyOwned}");
 
             if (!alreadyOwned)
             {
-                LogWarning($"{sourceTag}: cannot upgrade weapon {item.Id} because player does not own it yet.");
+                if (VerboseDiagnostics) LogInfo($"{sourceTag}: waiting for weapon {item.Id} before applying its upgrade.");
                 return false;
             }
 
@@ -1082,25 +1110,46 @@ public partial class LaikaMod
         }
     }
 
-    // Vanilla gives parry through the tutorial, so the player can never miss it there.
-    // In AP that is not guaranteed, so I force the progression flag once the game managers are actually alive.
-    // This only needs to happen once per launch.
+    // Compatibility entry point for the existing Queue.cs replacement. Do not
+    // write tutorial achievements here. BikeBody.InitStats now applies the AP
+    // controls to the live bike after vanilla has initialized it (see below).
+    // Keeping this method means this repair needs only Granting.cs replaced.
     internal static void TryEnsureParryUnlockedOnce(string sourceTag)
     {
-        if (ParryUnlockEnsuredThisSession)
-            return;
+    }
 
-        var progressionManager = MonoSingleton<ProgressionManager>.Instance;
-
-        if (progressionManager == null || progressionManager.ProgressionData == null)
+    // The opening uses progression changes as scene/script state. Setting
+    // G_ACCELERATE_UNLOCKED/G_BALANCE_UNLOCKED/G_PARRY_UNLOCKED in an InitStats
+    // prefix emitted global progression events during bike initialization.
+    // Enable only the live bike permissions instead. Vanilla owns the saved
+    // tutorial flags, dialogue, interaction locks, and quest progression.
+    // InitStats runs again after respawn and progression changes, so skipped
+    // tutorial volumes cannot permanently remove these controls in AP mode.
+    [HarmonyLib.HarmonyPatch(typeof(BikeBody), "InitStats")]
+    public class BikeBody_InitStats_APBasicControlsPatch
+    {
+        static void Postfix(
+            ref bool ___accelerateUnlocked,
+            ref bool ___balanceUnlocked,
+            ref bool ___parryUnlocked)
         {
-            LogWarning($"{sourceTag}: could not unlock parry because ProgressionManager/ProgressionData is not ready.");
-            return;
+            if (SessionState == null || !SessionState.APEnabled)
+                return;
+
+            var sceneLoader = MonoSingleton<SceneLoader>.Instance;
+            if (sceneLoader == null || sceneLoader.CurrentSceneIsTitleScreen)
+                return;
+
+            // Match vanilla's scene policy: acceleration is independent of the
+            // bike-skill gate; rotation and parry are restricted by that gate.
+            // No controller blocking flags are changed, so scripted input locks
+            // and the normal radio/bike interaction retain their ownership.
+            ___accelerateUnlocked = true;
+            if (sceneLoader.CurrentSceneAllowsBikeSkills)
+            {
+                ___balanceUnlocked = true;
+                ___parryUnlocked = true;
+            }
         }
-
-        progressionManager.ProgressionData.SetAchievement("G_PARRY_UNLOCKED", true, false);
-        ParryUnlockEnsuredThisSession = true;
-
-        LogInfo($"{sourceTag}: set progression flag G_PARRY_UNLOCKED.");
     }
 }

@@ -54,6 +54,11 @@
       <HintPath>$(GamePath)\Laika Aged through Blood_Data\Managed\PlayMaker.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <!-- Caterpillar Dash repair uses Collider2D and explicit trigger queries. -->
+    <Reference Include="UnityEngine.Physics2DModule">
+      <HintPath>$(GamePath)\Laika Aged through Blood_Data\Managed\UnityEngine.Physics2DModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -82,6 +87,10 @@
     <Reference Include="UnityEngine.IMGUIModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
       <SpecificVersion>False</SpecificVersion>
       <HintPath>$(GamePath)\Laika Aged through Blood_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Unity.InputSystem">
+      <HintPath>$(GamePath)\Laika Aged through Blood_Data\Managed\Unity.InputSystem.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityEngine.InputLegacyModule, Version=0.0.0.0, Culture=neutral, processorArchitecture=MSIL">
@@ -129,6 +138,10 @@
     <Compile Include="LaikaMod.Patches.Reconciliation.cs" />
     <Compile Include="LaikaMod.Patches.TitleScreen.cs" />
     <Compile Include="LaikaMod.QuestSoftlocks.cs" />
+    <Compile Include="LaikaMod.Vendors.cs" />
+    <Compile Include="LaikaMod.Cooking.cs" />
+    <Compile Include="LaikaMod.ConnectionFeedback.cs" />
+    <Compile Include="LaikaMod.Travel.cs" />
     <Compile Include="LaikaMod.Reconciliation.cs" />
     <Compile Include="LaikaMod.UniversalTracker.cs" />
     <Compile Include="LaikaMod.WeaponMode.cs" />
@@ -154,10 +167,29 @@
     <Folder Include="Assets\" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
-  <PropertyGroup>
-    <PostBuildEvent>if not exist "$(GamePath)\BepInEx\plugins" mkdir "$(GamePath)\BepInEx\plugins"
-copy /Y "$(TargetDir)LaikaMod.dll" "$(GamePath)\BepInEx\plugins\"
-copy /Y "$(SolutionDir)packages\Archipelago.MultiClient.Net.6.7.1\lib\netstandard2.0\Archipelago.MultiClient.Net.dll" "$(GamePath)\BepInEx\plugins\"
-copy /Y "$(SolutionDir)packages\Archipelago.MultiClient.Net.6.7.1\lib\netstandard2.0\Newtonsoft.Json.dll" "$(GamePath)\BepInEx\plugins\"</PostBuildEvent>
-  </PropertyGroup>
+  <!-- Use the same output for direct project builds and solution builds.
+       A failed deployment fails the build instead of leaving a stale plugin. -->
+  <Target Name="DeployLaikaMod" AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(DeployLaikaMod)' != 'false'">
+    <PropertyGroup>
+      <PluginDir>$(GamePath)\BepInEx\plugins</PluginDir>
+      <RepoDir>$(MSBuildProjectDirectory)\..\..\..</RepoDir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(GamePath)\BepInEx\core\BepInEx.dll')" Text="Set GamePath to your Laika installation with BepInEx." />
+    <Error Condition="!Exists('$(RepoDir)\apworld\worlds\laika_aged_through_blood')" Text="Cannot locate the Laika repository root. Use /p:DeployLaikaMod=false for a build without installation." />
+    <ItemGroup>
+      <PluginLibrary Include="$(MSBuildProjectDirectory)\..\packages\Archipelago.MultiClient.Net.6.7.1\lib\netstandard2.0\Archipelago.MultiClient.Net.dll" />
+      <PluginLibrary Include="$(MSBuildProjectDirectory)\..\packages\Archipelago.MultiClient.Net.6.7.1\lib\netstandard2.0\Newtonsoft.Json.dll" />
+    </ItemGroup>
+    <MakeDir Directories="$(PluginDir)" />
+    <Copy SourceFiles="@(PluginLibrary)" DestinationFolder="$(PluginDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(RepoDir)" />
+    <GetFileHash Files="$(TargetPath)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="LaikaBuildHash" />
+    </GetFileHash>
+    <VerifyFileHash File="$(PluginDir)\$(TargetFileName)" Hash="$(LaikaBuildHash)" Algorithm="SHA256" />
+    <VerifyFileHash File="$(RepoDir)\$(TargetFileName)" Hash="$(LaikaBuildHash)" Algorithm="SHA256" />
+    <Message Importance="high" Text="LaikaMod verified in $(PluginDir) and repository root. SHA256 $(LaikaBuildHash)" />
+  </Target>
 </Project>

@@ -40,6 +40,12 @@ public class APSaveState
     // applied receipt also has a marker inside SaveData.values beside the money
     // and inventory snapshot.
     public APConsumableJournal ConsumableJournal;
+    // Quest checks are journaled separately from item receipts and bound to a
+    // marker inside the native save. A reused slot must not inherit this outbox.
+    public APQuestCheckJournal QuestCheckJournal;
+    // Quarantined histories are retained for diagnosis, never submitted as
+    // checks for a different/unmarked native save.
+    public List<APQuestCheckJournal> ArchivedQuestCheckJournals = new List<APQuestCheckJournal>();
     public bool GoalReported = false;
 
     public bool HarpoonPieceDeferredDeliveryNoticeShown = false;
@@ -90,7 +96,9 @@ public enum ItemKind
     PuppyTreat,
     KeyItem,
     MapUnlock,
-    Unknown
+    Unknown,
+    Capacity,
+    RecipeBuff
 }
 
 public enum WeaponGrantMode
@@ -108,6 +116,21 @@ public enum VisceraProtectionMode
 
 public class APWorldOptions
 {
+    // Saves and slot data from before this release keep their original shops and map.
+    public bool ZootZoeyLegacy { get; set; } = true;
+    public bool RecipeChecks { get; set; }
+    public bool RecipeBuffs { get; set; }
+    public bool RandomizeCookingBuffs { get; set; }
+    public bool TeleportShrineChecks { get; set; }
+    public bool TeleportAnywhere { get; set; }
+    public bool TeleportAnywhereSeed { get; set; }
+    public bool TeleportAnywhereLocalOverrideEnabled { get; set; }
+    public bool WeaponOwnedUpgrades { get; set; }
+    public string FirstWeapon { get; set; } = "";
+    public bool MapChecks { get; set; } = true;
+    public bool CassetteChecks { get; set; } = true;
+    public bool MapItems { get; set; } = true;
+    public bool CassetteItems { get; set; } = true;
     public WeaponGrantMode WeaponMode { get; set; } = WeaponGrantMode.Direct;
     public bool DeathLinkEnabled { get; set; } = false;
     public bool DeathAmnestyEnabled { get; set; } = false;
@@ -143,6 +166,7 @@ public class APWorldOptions
     };
     public int BossGoalAmount { get; set; } = 1;
     public int PuppyGiftGoalAmount { get; set; } = 7;
+    public int RecipeGoalAmount { get; set; } = LaikaMod.RecipeCount;
     public int WastelanderGoalAmount { get; set; } = 6;
 
     public VisceraProtectionMode VisceraProtection { get; set; }

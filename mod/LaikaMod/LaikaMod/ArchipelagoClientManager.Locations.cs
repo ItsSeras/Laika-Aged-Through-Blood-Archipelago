@@ -22,6 +22,13 @@ public partial class ArchipelagoClientManager
 
         try
         {
+            if (!HasRoomLocation(definition.LocationId))
+            {
+                LaikaMod.LogWarningOccasionally("room-" + definition.LocationId,
+                    $"Check #{definition.LocationId} ({definition.DisplayName}) is absent from this room. Check the APWorld and slot settings.");
+                return;
+            }
+            TrackSubmission(definition.LocationId);
             session.Locations.CompleteLocationChecks(definition.LocationId);
 
             LaikaMod.RequestReceivedItemPump("after location check");
@@ -29,7 +36,7 @@ public partial class ArchipelagoClientManager
             LaikaMod.MarkLocationCheckedAndSent(definition.LocationId);
 
             LaikaMod.LogInfo(
-                $"AP CHECKS: sent location check -> " +
+                $"Submitted check, awaiting server confirmation: " +
                 $"{definition.DisplayName} ({definition.LocationId})"
             );
 

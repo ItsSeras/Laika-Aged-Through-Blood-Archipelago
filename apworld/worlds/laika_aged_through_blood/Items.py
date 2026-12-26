@@ -11,6 +11,48 @@ class LaikaItem(Item):
 
 
 ITEM_TABLE = {
+    "Random Recipe Buff": {
+        "id": 2120,
+        "classification": ItemClassification.filler,
+        "internal_id": "RANDOM_RECIPE_BUFF",
+        "kind": "RecipeBuff",
+    },
+    "Progressive Viscera Bag Upgrade": {
+        "id": 2100,
+        "classification": ItemClassification.useful,
+        "internal_id": "MONEYSACKS",
+        "kind": "Capacity",
+    },
+    "Progressive Weapon Slot Upgrade": {
+        "id": 2101,
+        "classification": ItemClassification.useful,
+        "internal_id": "BIKEWEAPONS",
+        "kind": "Capacity",
+    },
+    "Viscera x100": {
+        "id": 2110,
+        "classification": ItemClassification.filler,
+        "internal_id": "VISCERA_100",
+        "kind": "Currency",
+    },
+    "Viscera x200": {
+        "id": 2111,
+        "classification": ItemClassification.filler,
+        "internal_id": "VISCERA_200",
+        "kind": "Currency",
+    },
+    "Viscera x400": {
+        "id": 2112,
+        "classification": ItemClassification.filler,
+        "internal_id": "VISCERA_400",
+        "kind": "Currency",
+    },
+    "Viscera x500": {
+        "id": 2113,
+        "classification": ItemClassification.filler,
+        "internal_id": "VISCERA_500",
+        "kind": "Currency",
+    },
     # ===== Core progression Key items =====
     "Bike Upgrade: Dash": {
         "id": 1000,
@@ -32,6 +74,12 @@ ITEM_TABLE = {
         "kind": "KeyItem",
     },
     # ===== Core progression Key items =====
+    "Pistol (Weapon)": {
+        "id": 1105,
+        "classification": ItemClassification.useful,
+        "internal_id": "I_W_PISTOL",
+        "kind": "Weapon",
+    },
     "Shotgun (Weapon)": {
         "id": 1100,
         "classification": ItemClassification.progression,

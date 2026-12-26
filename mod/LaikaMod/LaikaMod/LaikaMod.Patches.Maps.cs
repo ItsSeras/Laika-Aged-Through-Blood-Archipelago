@@ -1,10 +1,12 @@
 ﻿using System.Runtime.CompilerServices;
+using Laika.Persistence;
 using Laika.UI.InGame;
 using TMPro;
 using HarmonyLib;
 using Laika.PlayMaker.FsmActions;
 using System;
 using System.Reflection;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
@@ -39,9 +41,8 @@ public partial class LaikaMod
                 if (string.IsNullOrEmpty(mapAreaId))
                     return;
 
-                if (!LaikaMod.IsAPMapAreaLocation(mapAreaId))
-                    return;
-
+                // A received map still reveals the region when Renato sells normal maps.
+                if (!WorldOptions.MapItems) return;
                 if (LaikaMod.HasAPMapUnlock(mapAreaId))
                 {
                     __instance.Enable(true);
@@ -51,7 +52,7 @@ public partial class LaikaMod
                     return;
                 }
 
-                if (LaikaMod.SessionState != null && LaikaMod.SessionState.APEnabled)
+                if (LaikaMod.IsAPMapAreaLocation(mapAreaId))
                 {
                     __instance.Enable(false);
 
@@ -94,6 +95,91 @@ public partial class LaikaMod
                 LaikaMod.LogError($"ShowBuyingMapPopupPatch: exception while logging Renato map popup:\n{ex}");
             }
         }
+    }
+
+    // AP map receipts only reveal graphics. Native unlocks are separate
+    // purchase evidence, but could predate AP or have happened with AP off.
+    // Never sweep them on login. Repair only on explicit player request.
+    private static APQuestCheckJournal mapRepairPreview;
+    private static float mapRepairExpires;
+    private static readonly HashSet<long> previewedPurchases = new HashSet<long>();
+
+    internal static bool IsMissingPurchase(APLocationDefinition entry, ProgressionData data,
+        APQuestCheckJournal journal, ArchipelagoClientManager client)
+    {
+        return WorldOptions.MapChecks && entry.Category == "MapUnlock" && data.HasMapAreaUnlocked(entry.InternalId) &&
+            client.HasRoomLocation(entry.LocationId) && !client.IsQuestCheckServerConfirmed(entry.LocationId) &&
+            !journal.EarnedLocations.Contains(entry.LocationId);
+    }
+
+    private static void ReviewRenatoPurchases(APQuestCheckJournal journal, ArchipelagoClientManager client, bool recover)
+    {
+        var data = MonoSingleton<ProgressionManager>.Instance.ProgressionData;
+        if (data == null) return;
+        bool confirmed = recover && ReferenceEquals(mapRepairPreview, journal) &&
+            Time.unscaledTime < mapRepairExpires;
+        mapRepairPreview = null;
+        if (!confirmed) previewedPurchases.Clear();
+        int found = 0;
+        string firstMap = null;
+        foreach (var entry in LocationDefinitionsByInternalId.Values)
+        {
+            if (!IsMissingPurchase(entry, data, journal, client)) continue;
+            if (confirmed && !previewedPurchases.Contains(entry.LocationId)) continue;
+            if (!confirmed) previewedPurchases.Add(entry.LocationId);
+            if (found == 0) firstMap = entry.DisplayName;
+            found++;
+            LogInfo((confirmed ? "Recording purchased map: " : "Purchased map missing from AP: ") +
+                entry.DisplayName + " (#" + entry.LocationId + ").");
+            if (confirmed) EarnQuestLocation(journal, entry.InternalId);
+        }
+        if (!recover)
+        {
+            if (found != 0)
+                LogWarning("If ALL " + found + " missing map purchase(s) above were earned in this AP run, use Left Ctrl + Left Shift + F10 in game to recover them. No purchases were submitted automatically.");
+            return;
+        }
+        if (found == 0)
+        {
+            AnnounceAPInfo("[AP] No missing map purchases found.");
+            return;
+        }
+        if (!confirmed)
+        {
+            mapRepairPreview = journal;
+            mapRepairExpires = Time.unscaledTime + 15f;
+            string review = found == 1 ? firstMap : found + " missing maps (see LogOutput.log)";
+            AnnounceAPWarning("[AP] " + review + ". If purchased in this AP run, repeat Ctrl+Shift+F10 within 15 seconds to send.");
+            return;
+        }
+        if (!CommitQuestJournal(journal))
+        {
+            AnnounceAPWarning("[AP] Map recovery could not be saved. See LogOutput.log.");
+            return;
+        }
+        nextQuestRecoverySend = 0;
+        PollQuestCheckRecovery(true);
+        AnnounceAPInfo("[AP] Recorded " + found + " map purchase(s). Check LogOutput.log for server confirmation.");
+    }
+
+    internal static void RecoverRenatoPurchases()
+    {
+        try
+        {
+            var client = ArchipelagoClientManager.Instance;
+            APQuestSaveBinding binding;
+            APQuestCheckJournal journal;
+            if (SessionState == null || !SessionState.APEnabled) return;
+            if (!CanProcessAPItems() || client == null || !client.QuestRecoveryConnectionMatches ||
+                !TryGetQuestRecoveryContext(out binding, out journal))
+            {
+                AnnounceAPWarning("[AP] Load the matching save and connect before recovering map purchases.");
+                return;
+            }
+            reviewedMapPurchases = true;
+            ReviewRenatoPurchases(journal, client, true);
+        }
+        catch (Exception ex) { LogWarning("Map purchase recovery failed: " + ex); }
     }
 
     // Tracks Renato map purchases as AP location checks.
@@ -147,7 +233,7 @@ public partial class LaikaMod
                 if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
                     return;
 
-                if (!LaikaMod.IsAPMapAreaLocation(mapAreaId))
+                if (!WorldOptions.MapItems || !LaikaMod.IsAPMapAreaLocation(mapAreaId))
                     return;
 
                 if (LaikaMod.HasAPMapUnlock(mapAreaId))

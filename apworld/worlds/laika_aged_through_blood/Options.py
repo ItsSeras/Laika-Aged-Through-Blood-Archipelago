@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .Locations import RECIPE_INGREDIENTS
+
 from Options import Choice, DefaultOnToggle, OptionSet, PerGameCommonOptions, Range, StartInventoryPool, Toggle
 
 
@@ -7,11 +9,16 @@ GOAL_CATEGORY_BOSSES = "bosses"
 GOAL_CATEGORY_PUPPY_GIFTS = "puppy_gifts"
 GOAL_CATEGORY_WASTELANDERS = "wastelanders"
 
-ALL_GOAL_CATEGORIES = frozenset({
+GOAL_CATEGORY_RECIPES = "recipes"
+
+DEFAULT_GOAL_CATEGORIES = frozenset({
     GOAL_CATEGORY_BOSSES,
     GOAL_CATEGORY_PUPPY_GIFTS,
     GOAL_CATEGORY_WASTELANDERS,
+    GOAL_CATEGORY_RECIPES,
 })
+
+ALL_GOAL_CATEGORIES = DEFAULT_GOAL_CATEGORIES
 
 ALL_BOSS_NAMES = frozenset({
     "A Hundred Hungry Beaks",
@@ -54,12 +61,14 @@ class Goals(OptionSet):
     ``wastelanders``
         Complete enough of the six Wastelander band side quests.
 
+    ``recipes``
+        Discover distinct campfire recipes, even with recipe checks off.
     ``goal_amount`` controls how many enabled categories must be completed.
     """
 
     display_name = "Victory Goals"
     valid_keys = ALL_GOAL_CATEGORIES
-    default = ALL_GOAL_CATEGORIES
+    default = DEFAULT_GOAL_CATEGORIES
 
 
 class GoalAmount(Range):
@@ -67,7 +76,7 @@ class GoalAmount(Range):
 
     display_name = "Goal Amount"
     range_start = 1
-    range_end = 3
+    range_end = len(ALL_GOAL_CATEGORIES)
     default = 1
 
 
@@ -106,6 +115,32 @@ class WastelanderGoalAmount(Range):
     default = len(WASTELANDER_QUEST_LOCATIONS)
 
 
+class RecipeGoalAmount(Range):
+    """Number of different recipes to discover for the optional recipes goal."""
+    display_name = "Recipe Goal Amount"
+    range_start = 1
+    range_end = len(RECIPE_INGREDIENTS)
+    default = range_end
+
+
+class RecipeChecks(DefaultOnToggle):
+    """Send a check the first time you learn each dish at any campfire."""
+    display_name = "Recipe Checks"
+
+
+class RecipeBuffs(DefaultOnToggle):
+    """Allow random temporary cooking effects as filler. They do not teach recipes."""
+    display_name = "Recipe Buffs"
+
+
+class RandomizeCookingBuffs(DefaultOnToggle):
+    """Roll a random buff each time you cook, including repeat meals.
+    Ingredients and recipe discoveries stay the same. Disable for each dish's usual effect.
+    This works independently of recipe checks and Random Recipe Buff items.
+    """
+    display_name = "Randomize Cooking Buffs"
+
+
 class WeaponMode(Choice):
     """Choose how Archipelago sends major weapons.
 
@@ -127,12 +162,63 @@ class WeaponMode(Choice):
     default = 0
 
 
+class ZootZoeyLegacy(Toggle):
+    """Keep manual purchases and remove purchase checks, AP weapon levels and bag/slot upgrades.
+    Otherwise each purchase checks one location. Crafting mode still builds the weapon.
+    """
+    display_name = "Zoot and Zoey Legacy"
+
+
+class RandomizeFirstWeapon(DefaultOnToggle):
+    """Jakob's handoff is a check with a guaranteed local Pistol, Sniper Rifle or Machine Gun.
+    It arrives ready to use even in crafting mode. Other weapons stay in the pool.
+    """
+    display_name = "Randomize First Weapon"
+
+
+class MapChecks(DefaultOnToggle):
+    """Send a check for each map piece. Disable to collect maps normally."""
+    display_name = "Map Piece Checks"
+
+
+class CassetteChecks(DefaultOnToggle):
+    """Send a check for each cassette. Disable to collect tapes normally."""
+    display_name = "Cassette Tape Checks"
+
+
+class MapItems(DefaultOnToggle):
+    """Include map pieces in the item pool. When off, pickups still reveal their maps."""
+    display_name = "Map Pieces in Item Pool"
+
+
+class CassetteItems(DefaultOnToggle):
+    """Include cassette tapes in the item pool. When off, pickups still give their tapes."""
+    display_name = "Cassette Tapes in Item Pool"
+
+
+class TeleportShrineChecks(DefaultOnToggle):
+    """Check each large bone shrine once by using it. Visiting a map marker does not count."""
+    display_name = "Teleport Shrine Checks"
+
+
+class TeleportAnywhere(DefaultOnToggle):
+    """Travel from the regular map to discovered shrines. Candle and pendant rules still apply."""
+    display_name = "Teleport Anywhere"
+
+
+class RandomizeViscera(DefaultOnToggle):
+    """Roll 100, 200, 300, 400 or 500 for each random viscera pack when generating the seed.
+    Turn this off for fixed 300 packs. Explicit starting amounts are always preserved.
+    """
+    display_name = "Randomize Viscera"
+
+
 class LaikaStartInventoryPool(StartInventoryPool):
     """Start with items removed from your randomized pool and replaced by filler.
 
-    Fixed items are limited to their pool counts. Viscera x300 and ingredients
+    Fixed items are limited to their pool counts. Named viscera packs and ingredients
     are supported too; their combined requested count cannot exceed the pool's
-    random filler slots. Each Viscera x300 copy grants 300 viscera.
+    random filler slots. Each pack grants its named amount.
 
     Blueprint weapon names work in both weapon modes, using the existing
     mode-aware unlock behavior. Direct weapon names are accepted as aliases.
@@ -235,7 +321,7 @@ class ShowGoalChecklist(DefaultOnToggle):
     """Show the live victory-goal checklist beneath the AP connection status.
 
     The checklist tracks enabled goal categories, remaining required categories,
-    selected bosses, Puppy Gifts, and Wastelander band quests.
+    selected bosses, Puppy Gifts, Wastelander band quests, and recipes.
     """
 
     display_name = "Show Goal Checklist"
@@ -275,7 +361,20 @@ class LaikaOptions(PerGameCommonOptions):
     boss_goal_amount: BossGoalAmount
     puppy_gift_goal_amount: PuppyGiftGoalAmount
     wastelander_goal_amount: WastelanderGoalAmount
+    recipe_goal_amount: RecipeGoalAmount
     weapon_mode: WeaponMode
+    zoot_zoey_legacy: ZootZoeyLegacy
+    randomize_first_weapon: RandomizeFirstWeapon
+    map_checks: MapChecks
+    cassette_checks: CassetteChecks
+    map_items: MapItems
+    cassette_items: CassetteItems
+    teleport_shrine_checks: TeleportShrineChecks
+    recipe_checks: RecipeChecks
+    recipe_buffs: RecipeBuffs
+    randomize_cooking_buffs: RandomizeCookingBuffs
+    teleport_anywhere: TeleportAnywhere
+    randomize_viscera: RandomizeViscera
     start_inventory_from_pool: LaikaStartInventoryPool
     death_link: DeathLink
     death_amnesty: DeathAmnesty

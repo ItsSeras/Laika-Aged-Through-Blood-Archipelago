@@ -14,7 +14,6 @@ public partial class LaikaMod
         Path.Combine(Paths.ConfigPath, "laika_ap_slot_data.txt");
 
     internal static bool HasReconciledReceivedItemsThisConnection = false;
-    internal static bool ReceivedItemPumpCoroutineRunning = false;
 
     internal static bool WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
     internal static bool HeartglazeFlowerCleanupDone = false;
@@ -157,6 +156,13 @@ public partial class LaikaMod
             ActiveSaveSlotIndex = slotIndex;
 
             LoadSessionStateForSlot(slotIndex);
+            if (!SessionState.APEnabled)
+            {
+                StopGameplayHooks("vanilla save slot");
+                // Let vanilla create or load the save without writing AP data.
+                return;
+            }
+            StartGameplayHooks();
 
             if (ActiveDevOverlayController != null)
             {
@@ -177,11 +183,7 @@ public partial class LaikaMod
             PendingItemQueue.Clear();
             IsProcessingQueue = false;
             ClearAPPresentationState("save slot bind");
-
-            if (SessionState != null && SessionState.APEnabled)
-            {
-                EnqueueRequiredStartingItems();
-            }
+            DeferredUpgradeNoticesShown.Clear();
 
             // Loading the same save after connecting must preserve the live options.
             // Otherwise Connect() returns early and the defaults remain active.
@@ -197,6 +199,8 @@ public partial class LaikaMod
             {
                 // Start clean when changing context. Restore this save's cached
                 // options for offline play; a successful login applies live slot_data.
+                WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
+                HeartglazeFlowerCleanupDone = false;
                 WorldOptions = new APWorldOptions();
                 HasAppliedLiveSlotData = false;
 
@@ -423,7 +427,7 @@ public partial class LaikaMod
             else
                 File.Move(temporaryPath, path);
 
-            LogInfo(
+            if (VerboseDiagnostics) LogInfo(
                 $"AP session state saved for slot {slotIndex}. " +
                 $"LastReceivedIndex={SessionState.LastProcessedReceivedItemIndex}, " +
                 $"SentChecks={SessionState.SentLocationIds.Count}, " +
@@ -455,47 +459,34 @@ public partial class LaikaMod
         return folder;
     }
 
-    internal static bool ReceivedItemPumpRequested = false;
-    internal static float NextReceivedItemPumpAllowedAt = 0f;
+    // Packet handlers may run on a socket thread. The persistent runner owns Unity calls.
+    private static int itemPumpRequested;
+    private static bool retryAfterWeaponRefresh;
+    private static float nextItemPoll;
 
     internal static void RequestReceivedItemPump(string reason)
     {
-        ReceivedItemPumpRequested = true;
-        NextReceivedItemPumpAllowedAt = 0f;
-
-        LogInfo($"AP ITEMS: pump requested -> {reason}");
+        System.Threading.Interlocked.Exchange(ref itemPumpRequested, 1);
+        if (VerboseDiagnostics) LogInfo("AP ITEMS: pump requested -> " + reason);
     }
 
-    internal static System.Collections.IEnumerator ReceivedItemPumpCoroutine(string reason)
+    private static void PollReceivedItems()
     {
-        ReceivedItemPumpCoroutineRunning = true;
-
-        for (int attempt = 0; attempt < 20; attempt++)
+        if (SessionState?.APEnabled != true || IsProcessingQueue || IsGrantingAPItem) return;
+        if (retryAfterWeaponRefresh && CanProcessAPItems())
         {
-            yield return new WaitForSecondsRealtime(0.25f);
-
-            if (ArchipelagoClientManager.Instance == null ||
-                !ArchipelagoClientManager.Instance.IsConnected)
-                continue;
-
-            if (IsProcessingQueue)
-                continue;
-
-            ReceivedItemPumpRequested = false;
-            NextReceivedItemPumpAllowedAt = Time.unscaledTime + 1.0f;
-
-            LogInfo($"AP ITEMS: coroutine pump firing -> {reason}, attempt={attempt + 1}");
-            ArchipelagoClientManager.Instance.PumpReceivedItems();
-
-            break;
+            retryAfterWeaponRefresh = false;
+            EnsureRuntimeDevOverlay();
+            ProcessPendingItemQueue("WeaponsOverlayInitializeQueueProcess");
         }
-
-        ReceivedItemPumpCoroutineRunning = false;
-
-        if (ReceivedItemPumpRequested && Instance != null)
-        {
-            Instance.StartCoroutine(ReceivedItemPumpCoroutine("follow-up pending request"));
-        }
+        var client = ArchipelagoClientManager.Instance;
+        if (client == null || !client.IsConnected || !client.QuestRecoveryConnectionMatches) return;
+        if (System.Threading.Interlocked.Exchange(ref itemPumpRequested, 0) == 0 &&
+            Time.unscaledTime < nextItemPoll) return;
+        nextItemPoll = Time.unscaledTime + 0.25f;
+        if (!CanProcessAPItems()) return;
+        EnsureRuntimeDevOverlay();
+        client.PumpReceivedItems();
     }
 
     internal static string GetAPStatePathForSlot(int slotIndex)
@@ -507,12 +498,14 @@ public partial class LaikaMod
     {
         if (ArchipelagoClientManager.Instance == null)
         {
+            SetConnectionFeedback("The Archipelago client is unavailable. Restart Laika.", true);
             LogWarning("AP connect requested, but ArchipelagoClientManager is missing.");
             return;
         }
 
         if (SessionState == null)
         {
+            SetConnectionFeedback("Reopen settings and select a save slot.", true);
             LogWarning("AP connect requested, but SessionState is null.");
             return;
         }
@@ -524,31 +517,16 @@ public partial class LaikaMod
             return;
         }
 
+        if (ArchipelagoClientManager.Instance.IsConnected || ArchipelagoClientManager.Instance.IsConnecting)
+            return;
+
         if (SessionState.Connection == null)
         {
             LogWarning($"AP connect requested for slot {ActiveSaveSlotIndex}, but Connection is null.");
+            SetConnectionFeedback("Enter the host, port and slot name above.", true);
             AnnounceAPActivity("[AP] Active slot has no connection data.");
             return;
         }
-
-        if (string.IsNullOrWhiteSpace(SessionState.Connection.Host) ||
-            string.IsNullOrWhiteSpace(SessionState.Connection.SlotName) ||
-            SessionState.Connection.Port <= 0)
-        {
-            LogWarning($"AP connect requested for slot {ActiveSaveSlotIndex}, but connection settings are incomplete.");
-            AnnounceAPActivity("[AP] Active slot connection settings are incomplete.");
-            return;
-        }
-
-        LogInfo(
-            $"AP connect requested for slot {ActiveSaveSlotIndex}: " +
-            $"{SessionState.Connection.Host}:{SessionState.Connection.Port} as {SessionState.Connection.SlotName}"
-        );
-
-        AnnounceAPActivity(
-            $"[AP] Connecting slot {ActiveSaveSlotIndex}: " +
-            $"{SessionState.Connection.Host}:{SessionState.Connection.Port}"
-        );
 
         ArchipelagoClientManager.Instance.Connect(
             SessionState.Connection.Host,
@@ -586,7 +564,7 @@ public partial class LaikaMod
         SessionState.LastProcessedReceivedItemIndex = index;
         SaveSessionState();
 
-        LogInfo($"AP STATE: updated last processed received item index -> {index}");
+        if (VerboseDiagnostics) LogInfo($"AP STATE: updated last processed received item index -> {index}");
     }
 
     internal static void MarkGoalReported()

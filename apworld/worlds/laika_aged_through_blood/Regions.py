@@ -1,15 +1,46 @@
 from BaseClasses import Region
 
-from .Locations import LOCATION_TABLE, LaikaLocation
+from .Locations import LOCATION_TABLE, LaikaLocation, enabled_location
 
 
 REGION_LOCATION_TABLE = {
     "Start / Tutorial Area": [
+        "First Weapon: Jakob",
         "Boss Defeated: A Hundred Hungry Beaks",
         "Quest Complete: Rage and Sorrow",
     ],
 
     "Where We Live": [
+        "Zoot: Viscera Bag Upgrade 1",
+        "Zoot: Viscera Bag Upgrade 2",
+        "Zoot: Viscera Bag Upgrade 3",
+        "Zoot: Viscera Bag Upgrade 4",
+        "Zoot: Weapon Slot Upgrade 1",
+        "Zoot: Weapon Slot Upgrade 2",
+        "Zoey: Pistol Level 2",
+        "Zoey: Pistol Level 3",
+        "Zoey: Pistol Level 4",
+        "Zoey: Craft Shotgun",
+        "Zoey: Shotgun Level 2",
+        "Zoey: Shotgun Level 3",
+        "Zoey: Shotgun Level 4",
+        "Zoey: Craft Sniper Rifle",
+        "Zoey: Sniper Rifle Level 2",
+        "Zoey: Sniper Rifle Level 3",
+        "Zoey: Sniper Rifle Level 4",
+        "Zoey: Craft Machine Gun",
+        "Zoey: Machine Gun Level 2",
+        "Zoey: Machine Gun Level 3",
+        "Zoey: Machine Gun Level 4",
+        "Zoey: Craft Rocket Launcher",
+        "Zoey: Rocket Launcher Level 2",
+        "Zoey: Rocket Launcher Level 3",
+        "Zoey: Rocket Launcher Level 4",
+        "Zoey: Craft Crossbow",
+        "Zoey: Crossbow Level 2",
+        "Zoey: Crossbow Level 3",
+        "Zoey: Crossbow Level 4",
+        "Teleport Shrine: Camp",
         "Blueprint: Shotgun",
         "Key Item: Jakob's Ashes",
         "Key Item: Brand-New Notebook",
@@ -88,6 +119,8 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Our Ancestors Rest": [
+        "Teleport Shrine: Ancestors - Lower",
+        "Teleport Shrine: Ancestors - Upper",
         "Blueprint: Machine Gun",
         "Boss Defeated: A Long Lost Woodcrawler",
         "Cassette Tape: The Last Tear",
@@ -129,6 +162,25 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Doom Fell": [
+        # Access to the open wasteland and its ingredients. Any campfire works.
+        "Recipe: Rice Noodle Soup",
+        "Recipe: Grandma's Meatballs",
+        "Recipe: Sardines Al Ajillo",
+        "Recipe: Vegan Tortilla",
+        "Recipe: Soup and Stew Leftovers",
+        "Recipe: Jackfruit Arepa",
+        "Recipe: Rice Sausage",
+        "Recipe: Bean Stew",
+        "Recipe: Bloody Spirit",
+        "Recipe: Grilled Chillies",
+        "Recipe: Yellow Rice",
+        "Recipe: Croquettes",
+        "Recipe: Garlic Soup",
+        "Recipe: Rice Burger",
+        "Recipe: Espeto",
+        "Recipe: Extra Spicy Taco",
+        "Recipe: Carajillo",
+        "Teleport Shrine: Where Doom Fell",
         "Cassette Tape: Visions of Red",
         "Cassette Tape: Recurring Dream",
 
@@ -176,6 +228,8 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Rock Bleeds": [
+        "Teleport Shrine: Mines Entrance",
+        "Teleport Shrine: Mines Laboratory",
         "Boss Defeated: A Caterpillar Made of Sadness",
 
         "Key Item: 1st Key To The Pit",
@@ -203,6 +257,9 @@ REGION_LOCATION_TABLE = {
     ],
 
     "The Big Tree": [
+        "Teleport Shrine: Big Tree Entrance",
+        "Teleport Shrine: Big Tree Library",
+        "Teleport Shrine: Big Tree Summit",
         "Boss Defeated: Pope Melva VIII",
         "Map Piece: The Big Tree",
 
@@ -213,6 +270,8 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Water Glistened": [
+        "Teleport Shrine: Seaport Entrance",
+        "Teleport Shrine: Lighthouse",
         "Boss Defeated: A Gargantuan Swimcrab",
 
         "Key Item: Carved Whale Tooth",
@@ -231,6 +290,7 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Iron Caresses the Sky": [
+        "Teleport Shrine: Where Iron Caresses the Sky",
         "Cassette Tape: Heartbeat from the Last Century",
         "Cassette Tape: Lonely Mountain",
 
@@ -250,12 +310,14 @@ REGION_LOCATION_TABLE = {
     ],
 
     "Where Birds Lurk": [
+        "Teleport Shrine: Where Birds Lurk",
         "Map Piece: Where Birds Lurk (Right)",
         "Map Piece: Where Birds Lurk (Left)",
         "Key Item: Radio Transmitter",
     ],
 
     "Floating City": [
+        "Teleport Shrine: Floating City",
         "Boss Defeated: Two-Beak God",
 
         "Map Piece: Floating City (Control Area)",
@@ -340,7 +402,7 @@ def create_regions(world):
         region = region_lookup[region_name]
 
         for location_name in location_names:
-            if location_name not in LOCATION_TABLE:
+            if location_name not in LOCATION_TABLE or not enabled_location(world, location_name):
                 continue
 
             region.locations.append(
@@ -391,7 +453,7 @@ def create_regions(world):
     )
 
     for location_name, location_id in LOCATION_TABLE.items():
-        if location_name in assigned_locations:
+        if location_name in assigned_locations or not enabled_location(world, location_name):
             continue
 
         wasteland.locations.append(

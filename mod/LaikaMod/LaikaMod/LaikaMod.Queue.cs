@@ -23,7 +23,10 @@ public partial class LaikaMod
 
     internal static void SuspendAPItemDelivery(string reason)
     {
+        retryAfterWeaponRefresh = false;
         bool wasInitialized = APItemDeliverySaveData != null;
+        placedGiftSources.Clear();
+        ResetRecipeProgress();
         APItemDeliverySaveData = null;
         APItemDeliverySaveSlot = -1;
 
@@ -37,6 +40,9 @@ public partial class LaikaMod
             return;
 
         APItemDeliverySaveData = progression.LocalSaveData;
+        // A room mismatch must not replay receipts into a foreign native save
+        // before the independent check poll has had a chance to run.
+        if (SessionState != null && SessionState.APEnabled) ReadQuestBinding(APItemDeliverySaveData);
         APItemDeliverySaveSlot = ActiveSaveSlotIndex;
         ScheduleAPConsumableRecovery(APItemDeliverySaveData, APItemDeliverySaveSlot);
     }
@@ -49,6 +55,11 @@ public partial class LaikaMod
         {
             return false;
         }
+
+        if (SessionState.SaveSlotIndex != ActiveSaveSlotIndex) return false;
+        if (ReferenceEquals(questBindingSave, APItemDeliverySaveData) && cachedQuestBinding != null &&
+            !BindingMatches(cachedQuestBinding, ActiveSaveSlotIndex, SessionState.SessionIdentityKey))
+            return false;
 
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         if (!scene.IsValid() || !scene.isLoaded || IsActuallyOnTitleScreen() ||
@@ -89,6 +100,7 @@ public partial class LaikaMod
         var transitions = MonoSingleton<UITransitionsManager>.Instance;
         var controllers = MonoSingleton<PlayerControllersManager>.Instance;
         if (ui.IsScreenOpen || transitions == null || transitions.Fading ||
+            DialogueFSMLauncher.activeFSM != null || !string.IsNullOrEmpty(ActiveShopPurchaseItemId) ||
             controllers == null)
         {
             return false;
@@ -140,6 +152,10 @@ public partial class LaikaMod
     private const float ReceivedPresentationBurstGraceSeconds = 0.40f;
     private static float ReceivedPresentationBurstReadyAt = 0f;
     private static bool APPresentationPopupActive = false;
+    private static float popupClearSince = -1f;
+    private static int popupScene;
+    private static float popupOpenedAt;
+    private static int popupSequence;
     private static int PresentationContextGeneration = 0;
 
     internal static void ClearAPPresentationState(string reason)
@@ -157,6 +173,7 @@ public partial class LaikaMod
         ActiveForcedVanillaPopupItemId = null;
         ReceivedPresentationBurstReadyAt = 0f;
         APPresentationPopupActive = false;
+        popupClearSince = -1f;
         PresentationContextGeneration++;
 
         if (queued > 0 || captured > 0)
@@ -295,6 +312,7 @@ public partial class LaikaMod
         {
             case ItemKind.Weapon:
             case ItemKind.WeaponUpgrade:
+            case ItemKind.Capacity:
             case ItemKind.Collectible:
             case ItemKind.PuppyTreat:
             case ItemKind.KeyItem:
@@ -442,13 +460,20 @@ public partial class LaikaMod
     internal static void ProcessPendingPresentationPopups()
     {
         if (APPresentationPopupActive)
+        {
+            // A scene unload can destroy the popup without invoking its close callback.
+            // A scene load or another native screen can dismiss a popup without its close callback.
+            if (popupScene == UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle &&
+                (Time.unscaledTime - popupOpenedAt < 1f || !CanShowAPPresentationPopups())) return;
+            APPresentationPopupActive = false;
+        }
+        if (PendingPresentationPopups.Count == 0 || !CanShowAPPresentationPopups())
+        {
+            popupClearSince = -1f;
             return;
-
-        if (PendingPresentationPopups.Count == 0)
-            return;
-
-        if (!CanShowAPPresentationPopups())
-            return;
+        }
+        if (popupClearSince < 0f) popupClearSince = Time.unscaledTime;
+        if (Time.unscaledTime - popupClearSince < 0.25f) return;
 
         InGameUIManager ui = MonoSingleton<InGameUIManager>.Instance;
 
@@ -467,6 +492,11 @@ public partial class LaikaMod
         {
             Sprite sprite = request.Sprite ?? GetRenatoPopupLogoSprite();
             APPresentationPopupActive = true;
+            popupClearSince = -1f;
+            popupScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+            popupOpenedAt = Time.unscaledTime;
+            int sequence = ++popupSequence;
+            int generation = PresentationContextGeneration;
 
             ui.ShowItemReceivedPopup(
                 sprite,
@@ -474,6 +504,7 @@ public partial class LaikaMod
                 request.Message ?? string.Empty,
                 delegate
                 {
+                    if (generation != PresentationContextGeneration || sequence != popupSequence) return;
                     APPresentationPopupActive = false;
 
                     try
@@ -516,7 +547,9 @@ public partial class LaikaMod
     internal static void QueueSentLocationPresentation(
         APLocationDefinition definition)
     {
-        if (definition == null || CoroutineRunner == null)
+        if (definition == null || CoroutineRunner == null ||
+            definition.Category == "Vendor" || definition.Category == "Tutorial" ||
+            (definition.Category == "Cassette" && IsActiveShopPurchase(definition.InternalId)))
             return;
 
         CoroutineRunner.StartCoroutine(
@@ -690,6 +723,28 @@ public partial class LaikaMod
                     SessionState != null &&
                     SessionState.APEnabled)
                 {
+                    // The shop opens a cassette popup inside AddCassetteToInventory,
+                    // before its postfix records the location. Reuse that exact popup.
+                    APLocationDefinition purchase = null;
+                    if (!string.IsNullOrEmpty(ActiveShopPurchaseItemId))
+                        TryGetLocationDefinition(ActiveShopPurchaseItemId, out purchase);
+                    else if (vendorPopupFrame == Time.frameCount && vendorPopupLocation != null &&
+                             sprite != null && sprite == GetRenatoPopupLogoSprite())
+                    {
+                        purchase = vendorPopupLocation;
+                        vendorPopupLocation = null;
+                    }
+                    if (purchase != null)
+                    {
+                        sprite = GetRenatoPopupLogoSprite() ?? sprite;
+                        var client = ArchipelagoClientManager.Instance;
+                        localizedTitle = client?.QuestRecoveryConnectionMatches == true
+                            ? "ARCHIPELAGO ITEM SENT!" : "ARCHIPELAGO CHECK SAVED!";
+                        APLocationPreview cached;
+                        localizedMessage = client != null && client.TryGetCachedLocationPreview(purchase.LocationId, out cached)
+                            ? APPresentationPlainText(cached.DisplayText) : APPresentationPlainText(purchase.DisplayName);
+                        return true;
+                    }
                     if (!string.IsNullOrEmpty(ActiveForcedVanillaPopupItemId))
                     {
                         string forcedItemId = ActiveForcedVanillaPopupItemId;
@@ -750,10 +805,11 @@ public partial class LaikaMod
 
                 PendingItem item = ActiveAPGrantPresentationItem;
 
-                if (!IsGrantingAPItem || item == null ||
-                    string.IsNullOrWhiteSpace(item.SourcePlayerName))
+                if (!IsGrantingAPItem || item == null) return true;
+                if (string.IsNullOrWhiteSpace(item.SourcePlayerName))
                 {
-                    return true;
+                    onCloseCallback?.Invoke();
+                    return false;
                 }
 
                 CaptureReceivedPresentation(
@@ -879,14 +935,14 @@ public partial class LaikaMod
                     queuedItem.Kind == ItemKind.WeaponUpgrade &&
                     queuedItem.Id == item.Id)
                 {
-                    LogInfo($"QUEUE: weapon upgrade already pending, not stacking duplicate reconcile entry -> {queuedItem}");
+                    if (VerboseDiagnostics) LogInfo($"QUEUE: weapon upgrade already pending, not stacking duplicate reconcile entry -> {queuedItem}");
                     return;
                 }
             }
         }
 
         PendingItemQueue.Enqueue(item);
-        LogInfo($"QUEUE: added pending item -> {item}");
+        if (VerboseDiagnostics) LogInfo($"QUEUE: added pending item -> {item}");
     }
 
     // Main queue processor.
@@ -915,24 +971,29 @@ public partial class LaikaMod
         TryReconcileKnownQuestSoftlocks(sourceTag);
         EnqueueRequiredStartingItems();
 
+        // v0.1.7: retry basic control setup after save readiness even if there
+        // are no item receipts. Bike startup may precede manager initialization.
+        TryEnsureParryUnlockedOnce(sourceTag);
+
         if (PendingItemQueue.Count == 0)
         {
-            Log.LogInfo($"{sourceTag}: no pending items to process.");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: no pending items to process.");
             return;
         }
-
-        // Make sure parry/reflect is unlocked once the game managers are alive.
-        // Awake() is too early because ProgressionManager is still null there.
-        TryEnsureParryUnlockedOnce(sourceTag);
 
         IsProcessingQueue = true;
 
         try
         {
-            LogInfo($"{sourceTag}: starting queue processing. Count={PendingItemQueue.Count}");
-            LogWeaponInventorySnapshot($"{sourceTag} BEFORE");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: starting queue processing. Count={PendingItemQueue.Count}");
+            if (VerboseDiagnostics) LogWeaponInventorySnapshot($"{sourceTag} BEFORE");
 
             Queue<PendingItem> remainingQueue = new Queue<PendingItem>();
+            // A large starting inventory can fill the entire activity log in
+            // one frame. Group the ingredient lines and keep Jakob's notice
+            // visible after the batch. Each grant still has its own receipt.
+            Dictionary<long, (string name, int count)> ingredients = null;
+            List<string> waitingForJakob = null;
 
             while (PendingItemQueue.Count > 0)
             {
@@ -967,7 +1028,7 @@ public partial class LaikaMod
                             );
                         }
 
-                        // A first AP weapon can activate G_GUN_RECEIVED during this pass.
+                        // Repair older saves that already triggered the alarm without the pistol.
                         // Queue the missing Pistol now so this pass can deliver it too.
                         if (item.Kind == ItemKind.Weapon &&
                             item.Id != "I_W_PISTOL")
@@ -982,6 +1043,8 @@ public partial class LaikaMod
                             TryRecoverMagicalBookLocation(sourceTag);
                         }
 
+                        if (item.Kind == ItemKind.RecipeBuff) continue; // GrantRecipeBuff already describes the effect.
+
                         bool isReconcileRestore =
                             sourceTag != null &&
                             (
@@ -993,6 +1056,13 @@ public partial class LaikaMod
                         if (isReconcileRestore)
                         {
                             LaikaMod.LogInfo($"{sourceTag}: restored AP item silently without duplicate overlay popup -> {item.DisplayName}");
+                        }
+                        else if (item.Kind == ItemKind.Ingredient)
+                        {
+                            if (ingredients == null)
+                                ingredients = new Dictionary<long, (string name, int count)>();
+                            ingredients.TryGetValue(item.ApItemId, out var previous);
+                            ingredients[item.ApItemId] = (item.DisplayName, previous.count + item.Amount);
                         }
                         else
                         {
@@ -1008,13 +1078,23 @@ public partial class LaikaMod
                         if (ShouldKeepPendingAfterFailedGrant(item, sourceTag))
                         {
                             remainingQueue.Enqueue(item);
-                            LaikaMod.LogInfo($"{sourceTag}: deferred grant kept pending -> {item}");
+                            if (VerboseDiagnostics) LaikaMod.LogInfo($"{sourceTag}: deferred grant kept pending -> {item}");
                             string noticeKey = item.Id + "|" + item.DisplayName;
 
                             if (DeferredUpgradeNoticesShown.Add(noticeKey))
                             {
+                                LogInfo("Pending delivery: " + item.DisplayName +
+                                    (item.Kind == ItemKind.WeaponUpgrade ? ". Waiting for its weapon." :
+                                     item.Kind == ItemKind.Weapon && !CompletedFlag("G_GUN_RECEIVED") ?
+                                         ". Waiting for Jakob's handoff so the tutorial alarm starts normally." :
+                                         ". Will retry when ready."));
                                 if (item.Kind == ItemKind.WeaponUpgrade)
                                     LaikaMod.AnnounceAPWarning($"[AP] Holding upgrade until weapon is owned: {item.DisplayName}");
+                                else if (item.Kind == ItemKind.Weapon && !CompletedFlag("G_GUN_RECEIVED"))
+                                {
+                                    if (waitingForJakob == null) waitingForJakob = new List<string>();
+                                    waitingForJakob.Add(item.DisplayName);
+                                }
                                 else
                                     LaikaMod.AnnounceAPWarning($"[AP] Item delivery is pending and will be retried: {item.DisplayName}");
                             }
@@ -1036,9 +1116,20 @@ public partial class LaikaMod
             }
 
             PendingItemQueue = remainingQueue;
+            if (ingredients != null)
+            {
+                foreach (var pair in ingredients)
+                {
+                    var entry = pair.Value;
+                    string label = entry.count > 1 ? $"{entry.name} x{entry.count}" : entry.name;
+                    AnnounceAPActivity(BuildGrantedOverlayLine(label, pair.Key));
+                }
+            }
+            if (waitingForJakob != null)
+                AnnounceAPActivity($"[AP] {string.Join(", ", waitingForJakob)} will arrive when Jakob gives you your first weapon.");
 
-            LogWeaponInventorySnapshot($"{sourceTag} AFTER");
-            LogInfo($"{sourceTag}: queue processing finished. Remaining={PendingItemQueue.Count}");
+            if (VerboseDiagnostics) LogWeaponInventorySnapshot($"{sourceTag} AFTER");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: queue processing finished. Remaining={PendingItemQueue.Count}");
         }
         finally
         {
@@ -1050,6 +1141,9 @@ public partial class LaikaMod
     {
         if (item == null)
             return false;
+
+        if (item.Kind == ItemKind.RecipeBuff)
+            return SessionState?.APEnabled == true && item.ReceivedSessionIdentity == SessionState.SessionIdentityKey;
 
         if (item.Kind == ItemKind.Currency)
         {
@@ -1080,6 +1174,13 @@ public partial class LaikaMod
         {
             return Singleton<CassettesManager>.Instance == null;
         }
+
+        if (item.Kind == ItemKind.Weapon)
+            return SessionState != null && SessionState.APEnabled &&
+                (!CompletedFlag("G_GUN_RECEIVED") || Singleton<WeaponsInventory>.Instance == null);
+
+        if (item.Kind == ItemKind.Capacity)
+            return SessionState != null && SessionState.APEnabled && !WorldOptions.ZootZoeyLegacy;
 
         if (item.Kind != ItemKind.WeaponUpgrade)
             return false;

@@ -1,4 +1,4 @@
-﻿using Laika.Cassettes;
+using Laika.Cassettes;
 using Laika.Inventory;
 using System;
 using System.Collections.Generic;
@@ -34,6 +34,9 @@ public partial class LaikaMod
     {
         public bool BossesEnabled;
         public bool PuppyGiftsEnabled;
+        public bool RecipesEnabled;
+        public bool RecipesComplete;
+        public int RecipesLearned;
         public bool WastelandersEnabled;
 
         public int EnabledCategoryCount;
@@ -147,12 +150,14 @@ public partial class LaikaMod
         snapshot.GoalAmount = WorldOptions.GoalAmount;
         snapshot.BossesEnabled = IsGoalCategoryEnabled("bosses");
         snapshot.PuppyGiftsEnabled = IsGoalCategoryEnabled("puppy_gifts");
+        snapshot.RecipesEnabled = IsGoalCategoryEnabled("recipes");
         snapshot.WastelandersEnabled = IsGoalCategoryEnabled("wastelanders");
 
         snapshot.EnabledCategoryCount =
             (snapshot.BossesEnabled ? 1 : 0) +
             (snapshot.PuppyGiftsEnabled ? 1 : 0) +
-            (snapshot.WastelandersEnabled ? 1 : 0);
+            (snapshot.WastelandersEnabled ? 1 : 0) +
+            (snapshot.RecipesEnabled ? 1 : 0);
 
         if (snapshot.BossesEnabled && WorldOptions.BossGoals != null)
         {
@@ -254,10 +259,17 @@ public partial class LaikaMod
             WorldOptions.WastelanderGoalAmount - snapshot.WastelanderCompletedCount
         );
 
+        if (snapshot.RecipesEnabled)
+        {
+            snapshot.RecipesLearned = CurrentRecipeCount;
+            snapshot.RecipesComplete = snapshot.RecipesLearned >= WorldOptions.RecipeGoalAmount;
+        }
+
         snapshot.CompletedCategoryCount =
             (snapshot.BossesComplete ? 1 : 0) +
             (snapshot.PuppyGiftsComplete ? 1 : 0) +
-            (snapshot.WastelandersComplete ? 1 : 0);
+            (snapshot.WastelandersComplete ? 1 : 0) +
+            (snapshot.RecipesComplete ? 1 : 0);
 
         snapshot.GoalsRemaining = Math.Max(
             0,
@@ -308,6 +320,7 @@ public partial class LaikaMod
                 $"Categories={snapshot.CompletedCategoryCount}/{snapshot.GoalAmount}, " +
                 $"Bosses={(snapshot.BossesEnabled ? snapshot.BossCompletedCount + "/" + WorldOptions.BossGoalAmount : "off")}, " +
                 $"PuppyGifts={(snapshot.PuppyGiftsEnabled ? snapshot.PuppyGiftCompletedCount + "/" + WorldOptions.PuppyGiftGoalAmount : "off")}, " +
+                $"Recipes={(snapshot.RecipesEnabled ? snapshot.RecipesLearned + "/" + WorldOptions.RecipeGoalAmount : "off")}, " +
                 $"Wastelanders={(snapshot.WastelandersEnabled ? snapshot.WastelanderCompletedCount + "/" + WorldOptions.WastelanderGoalAmount : "off")}"
             );
 
@@ -396,7 +409,7 @@ public partial class LaikaMod
 
             if (HasLocationBeenSent(itemLocation.LocationId))
             {
-                LogInfo($"{sourceTag}: fetch-item location already sent for {itemId} tied to quest {questId}.");
+                if (VerboseDiagnostics) LogInfo($"{sourceTag}: fetch-item location already sent for {itemId} tied to quest {questId}.");
                 return;
             }
 
@@ -404,10 +417,6 @@ public partial class LaikaMod
                 itemLocation,
                 $"{sourceTag}/FetchItemAutoCheck/{questId}",
                 false
-            );
-
-            LogInfo(
-                $"{sourceTag}: auto-sent fetch-item location {itemLocation.DisplayName} because AP-provided item {itemId} was turned in for quest {questId}."
             );
         }
         catch (Exception ex)
@@ -579,7 +588,7 @@ public partial class LaikaMod
 
             if (HasLocationBeenSent(definition.LocationId))
             {
-                LogInfo(
+                if (VerboseDiagnostics) LogInfo(
                     $"{sourceTag}: auto-claim location already sent -> {definition.DisplayName}"
                 );
                 return;
@@ -589,11 +598,6 @@ public partial class LaikaMod
                 definition,
                 $"{sourceTag}/AutoClaim",
                 false
-            );
-
-            LogInfo(
-                $"{sourceTag}: auto-claimed {definition.DisplayName} because " +
-                "vanilla progression skipped or removed its physical source."
             );
         }
         catch (Exception ex)
@@ -620,22 +624,37 @@ public partial class LaikaMod
             return;
         }
 
-        if (HasLocationBeenSent(definition.LocationId))
+        // Preserve source evidence even while disconnected and even if an
+        // older send was optimistically cached. Recovery uses server ACKs.
+        if (!LocationEnabled(definition)) return;
+        if (!RecordEarnedLocationForRecovery(definition))
         {
-            LogInfo($"{sourceTag}: check already sent -> {definition.DisplayName} ({definition.LocationId})");
+            LogWarningOccasionally("check-" + definition.LocationId,
+                $"Check #{definition.LocationId} not submitted: {definition.DisplayName}. " +
+                (checkPauseReason ?? "AP save unavailable") + $". Source={sourceTag}, save={ActiveSaveSlotIndex + 1}.");
             return;
         }
 
-        if (ArchipelagoClientManager.Instance != null)
+        if (HasLocationBeenSent(definition.LocationId))
         {
-            ArchipelagoClientManager.Instance.SendLocationCheck(definition);
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: already recorded {definition.DisplayName} ({definition.LocationId}).");
+            return;
+        }
+
+        var client = ArchipelagoClientManager.Instance;
+        if (client != null)
+        {
+            if (client.QuestRecoveryConnectionMatches)
+                client.SendLocationCheck(definition);
+            else
+                LogInfo($"Offline. Saved {definition.DisplayName} (#{definition.LocationId}) for reconnect.");
 
             if (consumeVanillaReward)
                 TryConsumeVanillaLocationReward(definition, sourceTag);
         }
         else
         {
-            LogWarning($"{sourceTag}: ArchipelagoClientManager missing, check not sent -> {definition.DisplayName}");
+            LogWarning($"{sourceTag}: client unavailable. Saved {definition.DisplayName} for reconnect.");
         }
     }
 
@@ -817,7 +836,7 @@ public partial class LaikaMod
                 SuppressVanillaConsumeTracking = previousSuppressState;
             }
 
-            LogInfo($"{sourceTag}: remove vanilla inventory reward {itemId} x{amount} -> {removed}");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: remove vanilla inventory reward {itemId} x{amount} -> {removed}");
 
             return removed;
         }
@@ -830,6 +849,8 @@ public partial class LaikaMod
 
     internal static void TryRemoveCassetteReward(string cassetteId, string sourceTag)
     {
+        if (!WorldOptions.CassetteChecks || !WorldOptions.CassetteItems ||
+            HasReceivedAPItem(ItemKind.Collectible, cassetteId)) return;
         if (SessionState == null || !SessionState.APEnabled)
             return;
 
@@ -981,7 +1002,7 @@ public partial class LaikaMod
 
         if (HasLocationBeenSent(cassetteDefinition.LocationId))
         {
-            LogInfo($"{sourceTag}: quest reward cassette already sent -> {cassetteDefinition.DisplayName}");
+            if (VerboseDiagnostics) LogInfo($"{sourceTag}: quest reward cassette already sent -> {cassetteDefinition.DisplayName}");
             return;
         }
 
@@ -989,10 +1010,6 @@ public partial class LaikaMod
             cassetteDefinition,
             $"{sourceTag}/QuestRewardCassette/{questId}",
             false
-        );
-
-        LogInfo(
-            $"{sourceTag}: sent quest reward cassette check {cassetteDefinition.DisplayName} because quest {questId} completed."
         );
     }
 
@@ -1041,13 +1058,19 @@ public partial class LaikaMod
             return;
         }
 
-        TrySendLocationCheck(locationDefinition, sourceTag);
+        TrySendLocationCheck(locationDefinition, sourceTag, false);
 
         // Keep this here so legitimate non-AP cassette rewards still do not become free vanilla inventory.
         TryConsumeVanillaLocationReward(locationDefinition, sourceTag);
     }
 
     internal static bool IsPuppyGiftPlacedInHouse(string itemId)
+    {
+        var progression = MonoSingleton<Laika.Persistence.ProgressionManager>.Instance;
+        return progression != null && GiftPlacementComplete(progression.ProgressionData, itemId);
+    }
+
+    internal static bool GiftPlacementComplete(Laika.Persistence.ProgressionData data, string itemId)
     {
         if (string.IsNullOrEmpty(itemId))
             return false;
@@ -1088,7 +1111,8 @@ public partial class LaikaMod
         if (string.IsNullOrEmpty(achievementId))
             return false;
 
-        return HasProgressionFlag(achievementId);
+        // A stored false achievement is not proof that Puppy received a gift.
+        return data != null && data.GetAchievementCompleted(achievementId);
     }
 
     internal static string NormalizePuppyGiftId(string giftId)

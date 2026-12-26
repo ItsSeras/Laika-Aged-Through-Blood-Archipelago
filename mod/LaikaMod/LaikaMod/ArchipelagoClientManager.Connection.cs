@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
+using System.Threading.Tasks;
 
 public partial class ArchipelagoClientManager
 {
@@ -15,17 +16,25 @@ public partial class ArchipelagoClientManager
     public static ArchipelagoClientManager Instance;
 
     private ArchipelagoSession session;
-    private bool isConnecting = false;
+    private sealed class LoginRequest
+    {
+        public int SaveSlot;
+        public string Host, SlotName, Password;
+        public int Port;
+        public Task<LoginResult> Pending;
+    }
+
+    private LoginRequest login;
     private bool packetHookSubscribed = false;
 
     public bool IsConnected =>
-        session != null &&
+        !IsConnecting && session != null &&
         LaikaMod.SessionState != null &&
         LaikaMod.SessionState.Connection != null &&
         LaikaMod.SessionState.Connection.IsConnected &&
         LaikaMod.SessionState.Connection.IsAuthenticated;
 
-    public bool IsConnecting => isConnecting;
+    public bool IsConnecting => login != null;
 
     public ArchipelagoClientManager()
     {
@@ -34,60 +43,108 @@ public partial class ArchipelagoClientManager
 
     public void Connect(string host, int port, string slotName, string password)
     {
-        if (isConnecting)
+        if (IsConnecting || IsConnected) return;
+        string problem = APConnectionHelp.Validate(host, port, slotName);
+        if (problem != null)
         {
-            LaikaMod.LogWarning("AP: Connect ignored because a connection attempt is already in progress.");
-            LaikaMod.AnnounceAPWarning("[AP] Connection already in progress.");
+            LaikaMod.SetConnectionFeedback(problem, true);
+            LaikaMod.AnnounceAPError("[AP] " + problem);
+            LaikaMod.LogWarning("AP: " + problem);
             return;
         }
 
-        if (IsConnected)
+        var request = new LoginRequest
         {
-            LaikaMod.LogWarning("AP: Connect ignored because client is already connected/authenticated.");
-            LaikaMod.AnnounceAPWarning("[AP] Already connected.");
-            return;
-        }
-
+            SaveSlot = LaikaMod.ActiveSaveSlotIndex, Host = host, Port = port,
+            SlotName = slotName, Password = password
+        };
+        login = request;
         try
         {
-            isConnecting = true;
-
-            LaikaMod.LogInfo($"AP: Connecting to {host}:{port} as {slotName}");
+            LaikaMod.SetConnectionFeedback();
+            LaikaMod.LogInfo($"Connecting to Archipelago on port {port} for save {request.SaveSlot + 1}.");
             LaikaMod.AnnounceAPInfo($"[AP] Connecting to {host}:{port}...");
-
-            // Reset any old connection state before starting a fresh session.
             packetHookSubscribed = false;
-            session = null;
-
             LaikaMod.SessionState.Connection.IsConnected = false;
             LaikaMod.SessionState.Connection.IsAuthenticated = false;
             LaikaMod.RefreshDevOverlay();
 
-            session = ArchipelagoSessionFactory.CreateSession(host, port);
-
-            var loginResult = session.TryConnectAndLogin(
-                "Laika: Aged Through Blood",
-                slotName,
-                ItemsHandlingFlags.AllItems,
-                version: new System.Version(0, 6, 7),
+            var transport = ArchipelagoSessionFactory.CreateSession(APConnectionHelp.Endpoint(host, port), port);
+            session = transport;
+            BeginQuestRecoveryConnection(transport);
+            LoginResult SignIn() => transport.TryConnectAndLogin(
+                "Laika: Aged Through Blood", slotName, ItemsHandlingFlags.AllItems,
+                version: new Version(0, 6, 8),
                 password: string.IsNullOrWhiteSpace(password) ? null : password,
-                uuid: null,
-                requestSlotData: true
-            );
+                uuid: null, requestSlotData: true);
 
-            if (!loginResult.Successful)
+            // Only the blocking network call runs off-thread. Automatic sign-in
+            // at save load still applies world options before gameplay starts.
+            if (LaikaMod.ShowAPSettingsPopup)
+                request.Pending = System.Threading.Tasks.Task.Run(SignIn);
+            else
+                CompleteLogin(request, SignIn());
+        }
+        catch (Exception ex)
+        {
+            FailLogin(APConnectionHelp.Explain(null, ex));
+        }
+    }
+
+    // Called by Unity Update. A cancelled request is no longer reachable here.
+    internal void PollConnection()
+    {
+        var request = login;
+        if (request?.Pending != null && request.Pending.IsCompleted)
+        {
+            if (request.SaveSlot != LaikaMod.ActiveSaveSlotIndex || LaikaMod.SessionState?.APEnabled != true)
             {
-                LaikaMod.LogError($"AP: Login failed. Result type={loginResult.GetType().FullName}, Result={loginResult}");
-                LaikaMod.AnnounceAPError("[AP] Login failed.");
-
-                LaikaMod.SessionState.Connection.IsConnected = false;
-                LaikaMod.SessionState.Connection.IsAuthenticated = false;
-                session = null;
-                LaikaMod.SaveSessionState();
-                LaikaMod.RefreshDevOverlay();
+                Disconnect("Save slot changed while connecting");
                 return;
             }
+            try { CompleteLogin(request, request.Pending.GetAwaiter().GetResult()); }
+            catch (Exception ex) { FailLogin(APConnectionHelp.Explain(null, ex)); }
+        }
+        else if (request == null && IsConnected && !session.Socket.Connected)
+        {
+            Disconnect("Lost connection to the room");
+            LaikaMod.SetConnectionFeedback("Connection lost. Check the server and click Connect to retry.", true);
+            LaikaMod.RefreshTitleConnection();
+        }
+    }
 
+    private void FailLogin(string message)
+    {
+        login = null;
+        LaikaMod.SessionState.Connection.IsConnected = false;
+        LaikaMod.SessionState.Connection.IsAuthenticated = false;
+        TryCloseTransport();
+        session = null;
+        LaikaMod.LogWarning("AP: " + message);
+        LaikaMod.AnnounceAPError("[AP] " + message);
+        LaikaMod.SaveSessionState();
+        LaikaMod.RefreshDevOverlay();
+        LaikaMod.SetConnectionFeedback(message, true);
+        LaikaMod.RefreshTitleConnection();
+    }
+
+    private void CompleteLogin(LoginRequest request, LoginResult loginResult)
+    {
+        if (!loginResult.Successful)
+        {
+            FailLogin(APConnectionHelp.Explain(loginResult as LoginFailure));
+            return;
+        }
+        if (!session.Socket.Connected)
+        {
+            FailLogin("The server closed the connection. Check the room and try again.");
+            return;
+        }
+        login = null;
+        string host = request.Host, slotName = request.SlotName, password = request.Password;
+        int port = request.Port;
+        try
+        {
             // Save live connection info into our local AP session state.
             LaikaMod.SessionState.Connection.Host = host;
             LaikaMod.SessionState.Connection.Port = port;
@@ -96,8 +153,12 @@ public partial class ArchipelagoClientManager
             LaikaMod.SessionState.Connection.IsConnected = true;
             LaikaMod.SessionState.Connection.IsAuthenticated = true;
 
+            // Never borrow a previous login's team/slot when metadata is missing.
+            LaikaMod.SessionState.Connection.Team = -1;
+            LaikaMod.SessionState.Connection.Slot = 0;
             TryCaptureSlotMetadata(loginResult);
             ValidateSessionIdentityAndResetCacheIfNeeded(host, port, slotName, loginResult);
+            ConfirmQuestRecoveryIdentity();
             ImportServerCheckedLocations();
 
             LaikaMod.SessionState.APEnabled = true;
@@ -107,12 +168,9 @@ public partial class ArchipelagoClientManager
 
             SubscribeGameplayHooks();
 
-            LaikaMod.LogInfo("AP: Connected successfully!");
             LaikaMod.ResetUniversalTrackerRegionCache("AP connected");
-            LaikaMod.AnnounceAPSuccess("[AP] Connected to server.");
 
             TryApplyLiveSlotData(loginResult);
-
 
             try
             {
@@ -134,19 +192,15 @@ public partial class ArchipelagoClientManager
         }
         catch (Exception ex)
         {
-            LaikaMod.SessionState.Connection.IsConnected = false;
-            LaikaMod.SessionState.Connection.IsAuthenticated = false;
-            session = null;
+            LaikaMod.LogError("AP: Could not initialize this slot after login (" + ex.GetType().Name + ").");
+            FailLogin("Signed in but could not load this slot. Check the mod and APWorld versions.");
+            return;
+        }
 
-            LaikaMod.LogError($"AP: Connection failed:\n{ex}");
-            LaikaMod.AnnounceAPError("[AP] Connection failed.");
-            LaikaMod.SaveSessionState();
-            LaikaMod.RefreshDevOverlay();
-        }
-        finally
-        {
-            isConnecting = false;
-        }
+        LaikaMod.LogInfo("AP: Connected successfully!");
+        LaikaMod.AnnounceAPSuccess("[AP] Connected to server.");
+        LaikaMod.SetConnectionFeedback();
+        LaikaMod.RefreshTitleConnection(true);
     }
 
     private void TryCaptureSlotMetadata(object loginResult)
@@ -188,6 +242,44 @@ public partial class ArchipelagoClientManager
         }
     }
 
+    // A hosted room can reopen on another port. Keep the original key intact:
+    // native markers and older receipt journals embed it verbatim. An endpoint
+    // suffix alone is not enough evidence to bind two saves.
+    internal static bool SameSession(string left, string right)
+    {
+        if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right)) return false;
+        if (left == right) return true;
+        int a = left.IndexOf('|'), b = right.IndexOf('|');
+        if (a <= 0 || b <= 0 || left.Length - a != right.Length - b ||
+            string.CompareOrdinal(left, a, right, b, left.Length - a) != 0) return false;
+        int colon = left.LastIndexOf(':', a - 1);
+        if (colon < 1 || right.LastIndexOf(':', b - 1) != colon ||
+            string.CompareOrdinal(left, 0, right, 0, colon) != 0) return false;
+
+        int oldPort, newPort, team, slot;
+        if (!ReadIdentityNumber(left.Substring(colon + 1, a - colon - 1), out oldPort) ||
+            !ReadIdentityNumber(right.Substring(colon + 1, b - colon - 1), out newPort) ||
+            oldPort < 1 || oldPort > 65535 || newPort < 1 || newPort > 65535) return false;
+
+        string[] fields = left.Substring(a + 1).Split('|');
+        return fields.Length == 4 &&
+            fields[0].StartsWith("slotName=", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(fields[0].Substring(9)) &&
+            fields[1].StartsWith("team=", StringComparison.Ordinal) && ReadIdentityNumber(fields[1].Substring(5), out team) &&
+            fields[2].StartsWith("slot=", StringComparison.Ordinal) && ReadIdentityNumber(fields[2].Substring(5), out slot) && slot > 0 &&
+            fields[3].StartsWith("seed=", StringComparison.Ordinal) && IsKnownSeed(fields[3].Substring(5));
+    }
+
+    private static bool ReadIdentityNumber(string value, out int number)
+    {
+        return int.TryParse(value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out number);
+    }
+
+    private static bool IsKnownSeed(string seed)
+    {
+        return !string.IsNullOrWhiteSpace(seed) && !string.Equals(seed.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void ValidateSessionIdentityAndResetCacheIfNeeded(
     string host,
     int port,
@@ -204,6 +296,10 @@ public partial class ArchipelagoClientManager
 
             string seedName = TryReadSeedName(loginResult);
 
+            if (!IsKnownSeed(seedName) || LaikaMod.SessionState.Connection.Team < 0 ||
+                LaikaMod.SessionState.Connection.Slot <= 0)
+                throw new InvalidOperationException("Missing seed, team or slot. Reconnect before playing. Existing check and item history preserved.");
+
             string newIdentityKey =
                 $"{host}:{port}|slotName={slotName}|team={LaikaMod.SessionState.Connection.Team}|slot={LaikaMod.SessionState.Connection.Slot}|seed={seedName}";
 
@@ -214,21 +310,22 @@ public partial class ArchipelagoClientManager
                 LaikaMod.SessionState.SessionIdentityKey = newIdentityKey;
                 LaikaMod.SessionState.SessionSeedName = seedName;
 
-                LaikaMod.LogInfo($"AP CACHE: initialized session identity -> {newIdentityKey}");
+                LaikaMod.LogInfo("AP CACHE: first connection for this save.");
                 return;
             }
 
-            if (oldIdentityKey == newIdentityKey)
+            if (SameSession(oldIdentityKey, newIdentityKey))
             {
-                LaikaMod.LogInfo($"AP CACHE: session identity unchanged -> {newIdentityKey}");
+                LaikaMod.SessionState.SessionSeedName = seedName;
+                LaikaMod.LogInfo("AP CACHE: " + (oldIdentityKey == newIdentityKey ? "same room." :
+                    "Port changed, same host, seed, team and slot. Keeping this save and its check history.") +
+                    " Received=" + LaikaMod.SessionState.LastProcessedReceivedItemIndex +
+                    ", known checks=" + LaikaMod.SessionState.SentLocationIds.Count + ".");
                 return;
             }
 
-            LaikaMod.LogWarning(
-                "AP CACHE: detected different AP session. Resetting received-item/check cache.\n" +
-                $"Old={oldIdentityKey}\n" +
-                $"New={newIdentityKey}"
-            );
+            LaikaMod.LogWarning("AP CACHE: different room or player. Resetting receipt history for this slot. " +
+                "Use the matching native save for this seed.");
 
             LaikaMod.SessionState.SessionIdentityKey = newIdentityKey;
             LaikaMod.SessionState.SessionSeedName = seedName;
@@ -236,7 +333,17 @@ public partial class ArchipelagoClientManager
             LaikaMod.SessionState.LastProcessedReceivedItemIndex = 0;
             LaikaMod.SessionState.GoalReported = false;
             LaikaMod.SessionState.SentLocationIds.Clear();
+            LaikaMod.SessionState.APUnlockedMapAreaIds = new List<string>();
             LaikaMod.SessionState.TutorialHookDebrisEventObserved = false;
+            LaikaMod.SessionState.HeartglazeFlowerReceivedFromAP = false;
+            LaikaMod.SessionState.HeartglazeFlowerDeferredNoticeShown = false;
+            LaikaMod.WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
+            LaikaMod.HeartglazeFlowerCleanupDone = false;
+            LaikaMod.SessionState.HarpoonPiece1ReceivedFromAP = false;
+            LaikaMod.SessionState.HarpoonPiece2ReceivedFromAP = false;
+            LaikaMod.SessionState.HarpoonPieceDeferredDeliveryNoticeShown = false;
+            LaikaMod.SessionState.HarpoonPieceDeferredNoticeShown = false;
+            LaikaMod.SessionState.RadioSilenceDashBypassNoticeShown = false;
 
             // These histories describe what THIS AP session delivered/consumed.
             // Keeping them when the seed identity changes can falsely satisfy a
@@ -259,7 +366,7 @@ public partial class ArchipelagoClientManager
         }
         catch (Exception ex)
         {
-            LaikaMod.LogWarning($"AP CACHE: session identity validation failed:\n{ex}");
+            throw new InvalidOperationException("Cannot verify AP room identity. Check seed and slot before retrying.", ex);
         }
     }
 
@@ -318,6 +425,19 @@ public partial class ArchipelagoClientManager
 
     public void Disconnect(string reason = "Manual disconnect")
     {
+        var abandoned = login?.Pending;
+        var transport = session;
+        login = null;
+        // If cancellation raced a server handshake, close only that old
+        // transport when it finishes. No Unity or save access on this thread.
+        if (abandoned != null && transport != null)
+        {
+            abandoned.ContinueWith(done =>
+            {
+                if (done.IsFaulted) _ = done.Exception;
+                if (transport.Socket.Connected) _ = transport.Socket.DisconnectAsync();
+            }, TaskScheduler.Default);
+        }
         try
         {
             if (session != null && packetHookSubscribed)
@@ -352,8 +472,7 @@ public partial class ArchipelagoClientManager
                 LaikaMod.SessionState.Connection.Slot = 0;
             }
 
-            isConnecting = false;
-
+            LaikaMod.SetConnectionFeedback("Disconnected.");
             LaikaMod.SaveSessionState();
             LaikaMod.RefreshDevOverlay();
 

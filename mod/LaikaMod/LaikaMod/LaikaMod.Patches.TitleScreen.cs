@@ -9,6 +9,7 @@ using UnityEngine.EventSystems;
 public partial class LaikaMod
 {
     // Title screen, save-slot, AP panel, and input-blocking Harmony patches.
+    [TitleHook]
     [HarmonyPatch(typeof(Laika.UI.SaveSlotItem), "SetUp")]
     public class SaveSlotItem_SetUp_APPatch
     {
@@ -97,6 +98,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "PlayOptionSelected")]
     public class TitleScreenView_PlayOptionSelected_APPatch
     {
@@ -108,7 +110,6 @@ public partial class LaikaMod
             // They are part of the title screen itself and should only disappear
             // once the player actually enters a save/gameplay scene.
             LaikaMod.ShowMainMenuArchipelagoEditionText();
-            LaikaMod.ShowMainMenuArchipelagoEditionText();
 
             LaikaMod.LogInfo(
                 "AP TITLE: PlayOptionSelected fired. Save picker opened."
@@ -118,6 +119,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "Back")]
     public class TitleScreenView_Back_APPatch
     {
@@ -126,7 +128,6 @@ public partial class LaikaMod
             LaikaMod.TitleScreenSavePickerOpen = false;
             LaikaMod.ShowAPSettingsPopup = false;
             LaikaMod.APSettingsTextInputActive = false;
-            LaikaMod.SetTitleScreenInputLocked(false);
             LaikaMod.HideTitleScreenAPPanel();
             LaikaMod.SetTitleScreenInputLocked(false);
             LaikaMod.SetTitleScreenNavigationBlocked(false);
@@ -141,6 +142,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "OnSaveSlotHighlighted")]
     public class TitleScreenView_OnSaveSlotHighlighted_APPatch
     {
@@ -188,6 +190,7 @@ public partial class LaikaMod
     // Create the persistent Archipelago title indicators after Laika finishes
     // setting up its own title UI. Creating them earlier caused startup flicker
     // and unreliable visibility before the main menu had fully initialized.
+    [TitleHook]
     [HarmonyPatch(
         typeof(TitleScreenView),
         "SetUp",
@@ -218,6 +221,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(NavigationGroup), "CheckNavigation")]
     public class NavigationGroup_CheckNavigation_APPatch
     {
@@ -234,6 +238,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(NavigationGroup), "SelectHighlightedItem")]
     public class NavigationGroup_SelectHighlightedItem_APTitleBlockPatch
     {
@@ -255,6 +260,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "Update")]
     public class TitleScreenView_Update_APInputBlockPatch
     {
@@ -262,8 +268,7 @@ public partial class LaikaMod
         {
             if (LaikaMod.ShowAPSettingsPopup || LaikaMod.APSettingsTextInputActive || LaikaMod.IsAPSettingsInputFocused())
             {
-                LaikaMod.UpdateTitleScreenAPPanel();
-                LaikaMod.RefreshVisibleSaveSlotAPLabels();
+                // The controls and login callback refresh the panel when values change.
                 return false;
             }
 
@@ -271,6 +276,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "PlayOptionSelected")]
     public class TitleScreenView_PlayOptionSelected_APInputBlockPatch
     {
@@ -286,6 +292,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetKeyDown), new Type[] { typeof(KeyCode) })]
     public class UnityInput_GetKeyDown_APTitleBlockPatch
     {
@@ -316,6 +323,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetButtonDown), new Type[] { typeof(string) })]
     public class UnityInput_GetButtonDown_APTitleBlockPatch
     {
@@ -337,6 +345,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetButton), new Type[] { typeof(string) })]
     public class UnityInput_GetButton_APTitleBlockPatch
     {
@@ -358,6 +367,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetButtonUp), new Type[] { typeof(string) })]
     public class UnityInput_GetButtonUp_APTitleBlockPatch
     {
@@ -379,6 +389,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetKey), new Type[] { typeof(KeyCode) })]
     public class UnityInput_GetKey_APTitleBlockPatch
     {
@@ -409,6 +420,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetAxisRaw), new Type[] { typeof(string) })]
     public class UnityInput_GetAxisRaw_APTitleBlockPatch
     {
@@ -427,6 +439,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(Input), nameof(Input.GetAxis), new Type[] { typeof(string) })]
     public class UnityInput_GetAxis_APTitleBlockPatch
     {
@@ -445,6 +458,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(StandaloneInputModule), "Process")]
     public class StandaloneInputModule_Process_APTitleBlockPatch
     {
@@ -459,6 +473,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(TitleScreenView), "Update")]
     public class TitleScreenView_Update_APHotkeyPatch
     {
@@ -468,6 +483,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(PersistenceManager), "StartNewGame", new Type[] { typeof(int) })]
     public class PersistenceManager_StartNewGame_APSlotBindPatch
     {
@@ -502,6 +518,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(PersistenceManager), "ContinueGame", new Type[] { typeof(int), typeof(Action) })]
     public class PersistenceManager_ContinueGame_APSlotBindPatch
     {
@@ -536,6 +553,7 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(PersistenceManager), "DeleteGame", new Type[] { typeof(int) })]
     public class PersistenceManager_DeleteGame_APCleanupPatch
     {
@@ -553,7 +571,7 @@ public partial class LaikaMod
 
                 if (LaikaMod.ActiveSaveSlotIndex == slot)
                 {
-                    LaikaMod.SuspendAPItemDelivery("active save deleted");
+                    LaikaMod.StopGameplayHooks("active save deleted");
 
                     if (ArchipelagoClientManager.Instance != null &&
                         (ArchipelagoClientManager.Instance.IsConnected || ArchipelagoClientManager.Instance.IsConnecting))
@@ -572,12 +590,13 @@ public partial class LaikaMod
         }
     }
 
+    [TitleHook]
     [HarmonyPatch(typeof(PersistenceManager), "ExitToTitleScreen")]
     public class PersistenceManager_ExitToTitleScreen_APDisconnectPatch
     {
         static void Prefix()
         {
-            LaikaMod.SuspendAPItemDelivery("returning to title screen");
+            LaikaMod.StopGameplayHooks("returning to title screen");
 
             if (ArchipelagoClientManager.Instance != null &&
                 ArchipelagoClientManager.Instance.IsConnected)

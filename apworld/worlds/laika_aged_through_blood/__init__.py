@@ -1,11 +1,11 @@
 from typing import ClassVar
 
 from BaseClasses import ItemClassification
-from Options import OptionError
+from Options import OptionError, PerGameCommonOptions
 from worlds.AutoWorld import World, WebWorld
 
 from .Items import ITEM_TABLE, LaikaItem
-from .ItemPools import create_item_pool, get_filler_item_name, validate_start_inventory
+from .ItemPools import choose_starter, create_item_pool, get_filler_item_name, validate_start_inventory
 from .Locations import LOCATION_TABLE
 from .LogicExplanations import explain_rule as explain_laika_rule
 from .Options import (
@@ -25,6 +25,9 @@ class LaikaWebWorld(WebWorld):
 
 class LaikaWorld(World):
     game = "Laika: Aged Through Blood"
+    release_version = "0.1.8"
+    first_weapon = ""
+    weapon_owned_upgrades = True
     web = LaikaWebWorld()
 
     options_dataclass = LaikaOptions
@@ -35,8 +38,39 @@ class LaikaWorld(World):
 
     tracker_world: ClassVar = LAIKA_TRACKER_WORLD
 
+    @staticmethod
+    def interpret_slot_data(slot_data):
+        # UT rebuilds from the connected room. An older room has no shop or
+        # shrine checks even if the local YAML has since been updated.
+        settings = dict(slot_data)
+        settings.setdefault("zoot_zoey_legacy", True)
+        settings.setdefault("teleport_shrine_checks", False)
+        settings.setdefault("recipe_checks", False)
+        settings.setdefault("recipe_buffs", False)
+        settings.setdefault("randomize_cooking_buffs", False)
+        settings.setdefault("teleport_anywhere", False)
+        settings.setdefault("randomize_viscera", False)
+        settings.setdefault("randomize_first_weapon", False)
+        for name in ("map_checks", "cassette_checks", "map_items", "cassette_items"):
+            settings.setdefault(name, True)
+        return settings
+
     def generate_early(self):
+        if getattr(self.multiworld, "generation_is_fake", False):
+            from .TrackerChecks import install_tracker_check_bridge
+            settings = getattr(self.multiworld, "re_gen_passthrough", None) or {}
+            for key, value in settings.get(self.game, {}).items():
+                option = LaikaOptions.type_hints.get(key)
+                if option is not None and key not in PerGameCommonOptions.type_hints:
+                    setattr(self.options, key, option.from_any(value))
+            slot = settings.get(self.game, {})
+            self.first_weapon = slot.get("first_weapon", "")
+            self.weapon_owned_upgrades = slot.get("weapon_owned_upgrades", False)
+            self._laika_server_checked_locations = frozenset()
+            install_tracker_check_bridge()
         validate_start_inventory(self)
+        if self.options.randomize_first_weapon.value and not self.first_weapon:
+            self.first_weapon = choose_starter(self)
         enabled_goals = set(self.options.goals.value)
 
         if not enabled_goals:
@@ -81,6 +115,13 @@ class LaikaWorld(World):
     def create_item(self, name: str):
         data = ITEM_TABLE[name]
         classification = data["classification"]
+        # Level checks can hold progression, so the matching weapon has to be placed first.
+        if not self.options.zoot_zoey_legacy.value and name.endswith(" (Weapon)"):
+            classification = ItemClassification.progression
+        if (not self.options.zoot_zoey_legacy.value
+                and self.options.weapon_mode.current_key == "crafting"
+                and name.startswith(("Blueprint: ", "Weapon Crafting Material: "))):
+            classification = ItemClassification.progression
 
         # Puppy Gifts are normally harmless filler, but when the Puppy Gifts
         # victory category is enabled they become a real path to victory.
@@ -113,13 +154,30 @@ class LaikaWorld(World):
 
     def fill_slot_data(self) -> dict:
         return {
+            "apworld_version": self.release_version,
+            "weapon_owned_upgrades": self.weapon_owned_upgrades,
+            "randomize_first_weapon": bool(self.options.randomize_first_weapon.value),
+            "first_weapon": self.first_weapon,
+            "map_checks": bool(self.options.map_checks.value),
+            "cassette_checks": bool(self.options.cassette_checks.value),
+            "map_items": bool(self.options.map_items.value),
+            "cassette_items": bool(self.options.cassette_items.value),
+            "chapter_logic": "vanilla_flower_confirmed_chapter",
             "goals": sorted(self.options.goals.value),
             "goal_amount": int(self.options.goal_amount.value),
+            "recipe_goal_amount": int(self.options.recipe_goal_amount.value),
+            "recipe_checks": bool(self.options.recipe_checks.value),
+            "recipe_buffs": bool(self.options.recipe_buffs.value),
+            "randomize_cooking_buffs": bool(self.options.randomize_cooking_buffs.value),
             "bosses": sorted(self.options.bosses.value),
             "boss_goal_amount": int(self.options.boss_goal_amount.value),
             "puppy_gift_goal_amount": int(self.options.puppy_gift_goal_amount.value),
             "wastelander_goal_amount": int(self.options.wastelander_goal_amount.value),
             "weapon_mode": self.options.weapon_mode.current_key,
+            "zoot_zoey_legacy": bool(self.options.zoot_zoey_legacy.value),
+            "teleport_shrine_checks": bool(self.options.teleport_shrine_checks.value),
+            "teleport_anywhere": bool(self.options.teleport_anywhere.value),
+            "randomize_viscera": bool(self.options.randomize_viscera.value),
             "death_link": bool(self.options.death_link.value),
             "death_amnesty": bool(self.options.death_amnesty.value),
             "death_amnesty_count": int(self.options.death_amnesty_count.value),

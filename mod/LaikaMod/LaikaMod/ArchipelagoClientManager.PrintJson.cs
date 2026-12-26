@@ -890,8 +890,7 @@ public partial class ArchipelagoClientManager
 
             if (!shouldShowInRecentLog)
             {
-                string skippedLine = BuildPrintJsonOverlayLine(ReadObjectProperty(packet, "Data", "data"));
-                LaikaMod.LogInfo($"AP PRINTJSON skipped from recent overlay: type={messageType}, text={skippedLine}");
+                if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo("Skipped overlay message of type " + messageType);
                 return;
             }
 
@@ -941,7 +940,8 @@ public partial class ArchipelagoClientManager
                     line;
             }
 
-            LaikaMod.LogInfo($"AP PRINTJSON: {line}");
+            // The overlay still shows chat. Do not include chat text or UI markup in shared logs.
+            if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo("AP activity: " + messageType);
             LaikaMod.AnnounceAPActivity(line);
         }
         catch (Exception ex)

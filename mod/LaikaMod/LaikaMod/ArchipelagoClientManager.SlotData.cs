@@ -202,6 +202,9 @@ public partial class ArchipelagoClientManager
                 return;
             }
 
+            LaikaMod.LogInfo("World version: " +
+                (slotDataDictionary.Contains("apworld_version") ? slotDataDictionary["apworld_version"] : "not supplied") +
+                ". Reading player options from the server.");
             bool hadWeaponMode = slotDataDictionary.Contains("weapon_mode");
             bool hadDeathLink = slotDataDictionary.Contains("death_link");
             bool hadDeathAmnesty = slotDataDictionary.Contains("death_amnesty");
@@ -224,6 +227,34 @@ public partial class ArchipelagoClientManager
 
             LaikaMod.WorldOptions.SkipOrellaTransition =
                 ReadSlotToggle(slotDataDictionary, "skip_orella_transition", true);
+
+            LaikaMod.WorldOptions.ZootZoeyLegacy =
+                ReadSlotToggle(slotDataDictionary, "zoot_zoey_legacy", true);
+            LaikaMod.WorldOptions.TeleportShrineChecks =
+                ReadSlotToggle(slotDataDictionary, "teleport_shrine_checks", false);
+            var run = LaikaMod.WorldOptions;
+            run.RecipeChecks = ReadSlotToggle(slotDataDictionary, "recipe_checks", false);
+            run.RecipeBuffs = ReadSlotToggle(slotDataDictionary, "recipe_buffs", false);
+            // Older rooms never opted into changing the effect of cooked meals.
+            run.RandomizeCookingBuffs = ReadSlotToggle(slotDataDictionary, "randomize_cooking_buffs", false);
+            run.RecipeGoalAmount = ReadSlotInt(slotDataDictionary, "recipe_goal_amount",
+                LaikaMod.RecipeCount, 1, LaikaMod.RecipeCount);
+            run.TeleportAnywhereSeed = ReadSlotToggle(slotDataDictionary, "teleport_anywhere", false);
+            var local = LaikaMod.SessionState?.Options;
+            run.TeleportAnywhere = local?.TeleportAnywhereLocalOverrideEnabled == true
+                ? local.TeleportAnywhere : run.TeleportAnywhereSeed;
+            run.WeaponOwnedUpgrades = ReadSlotToggle(slotDataDictionary, "weapon_owned_upgrades", false);
+            run.MapChecks = ReadSlotToggle(slotDataDictionary, "map_checks", true);
+            run.CassetteChecks = ReadSlotToggle(slotDataDictionary, "cassette_checks", true);
+            run.MapItems = ReadSlotToggle(slotDataDictionary, "map_items", true);
+            run.CassetteItems = ReadSlotToggle(slotDataDictionary, "cassette_items", true);
+            run.FirstWeapon = ReadSlotToggle(slotDataDictionary, "randomize_first_weapon", false)
+                && slotDataDictionary.Contains("first_weapon")
+                ? LaikaMod.StarterWeaponId(slotDataDictionary["first_weapon"]?.ToString()) : "";
+            LaikaMod.LogInfo($"Seed settings: legacy shops={LaikaMod.WorldOptions.ZootZoeyLegacy}, " +
+                $"recipe checks={run.RecipeChecks}, recipe buffs={run.RecipeBuffs}, random cooking={run.RandomizeCookingBuffs}, recipe target={run.RecipeGoalAmount}, " +
+                $"shrine checks={LaikaMod.WorldOptions.TeleportShrineChecks}, " +
+                $"travel from map={LaikaMod.WorldOptions.TeleportAnywhere}.");
 
             LaikaMod.WorldOptions.SkipRoyBoat =
                 ReadSlotToggle(slotDataDictionary, "skip_roy_boat", true);
@@ -250,7 +281,7 @@ public partial class ArchipelagoClientManager
                 new string[] { "bosses" }
             );
             LaikaMod.WorldOptions.GoalAmount = ReadSlotInt(
-                slotDataDictionary, "goal_amount", 1, 1, 3
+                slotDataDictionary, "goal_amount", 1, 1, 4
             );
             LaikaMod.WorldOptions.BossGoals = ReadSlotStringList(
                 slotDataDictionary,
@@ -315,6 +346,20 @@ public partial class ArchipelagoClientManager
                     LaikaMod.WorldOptions.SkipJakobTransition;
                 options.SkipOrellaTransition =
                     LaikaMod.WorldOptions.SkipOrellaTransition;
+                options.ZootZoeyLegacy = LaikaMod.WorldOptions.ZootZoeyLegacy;
+                options.RecipeChecks = run.RecipeChecks;
+                options.RecipeBuffs = run.RecipeBuffs;
+                options.RandomizeCookingBuffs = run.RandomizeCookingBuffs;
+                options.RecipeGoalAmount = run.RecipeGoalAmount;
+                options.TeleportShrineChecks = LaikaMod.WorldOptions.TeleportShrineChecks;
+                options.WeaponOwnedUpgrades = run.WeaponOwnedUpgrades;
+                options.FirstWeapon = run.FirstWeapon;
+                options.MapChecks = run.MapChecks;
+                options.CassetteChecks = run.CassetteChecks;
+                options.MapItems = run.MapItems;
+                options.CassetteItems = run.CassetteItems;
+                options.TeleportAnywhereSeed = run.TeleportAnywhereSeed;
+                options.TeleportAnywhere = run.TeleportAnywhere;
                 options.SkipRoyBoat =
                     LaikaMod.WorldOptions.SkipRoyBoat;
                 options.AutomaticPurchaseHints =

@@ -190,13 +190,24 @@ def get_weapon_unlock_pool(weapon_mode: str) -> list[str]:
     return list(DIRECT_WEAPON_UNLOCKS)
 
 
+VISCERA_PACKS = [f"Viscera x{amount}" for amount in (100, 200, 300, 400, 500)]
+RECIPE_BUFF = "Random Recipe Buff"
+START_FILLER_NAMES = list(dict.fromkeys(FILLER_ITEM_NAMES + VISCERA_PACKS + [RECIPE_BUFF]))
+
+
 def get_filler_item_name(world) -> str:
     """Choose a weighted filler item using Archipelago's seeded world RNG."""
-    return world.random.choices(
-        population=FILLER_ITEM_NAMES,
-        weights=FILLER_ITEM_WEIGHTS,
+    names, weights = FILLER_ITEM_NAMES, FILLER_ITEM_WEIGHTS
+    if world.options.recipe_buffs.value:
+        names, weights = names + [RECIPE_BUFF], weights + [10]
+    name = world.random.choices(
+        population=names,
+        weights=weights,
         k=1,
     )[0]
+    if name == "Viscera x300" and world.options.randomize_viscera.value:
+        return world.random.choice(VISCERA_PACKS)
+    return name
 
 
 WEAPON_START_ALIASES = {
@@ -207,15 +218,50 @@ WEAPON_START_ALIASES = {
 }
 
 
-def get_fixed_item_names(weapon_mode: str) -> list[str]:
+def get_fixed_item_names(weapon_mode: str, legacy: bool = False) -> list[str]:
     """The fixed pool, in its original order, shared by validation and creation."""
     return (
         STARTING_PROGRESSION_ITEMS
         + PROGRESSION_KEY_ITEMS
         + get_weapon_unlock_pool(weapon_mode)
-        + WEAPON_UPGRADES
+        + ([] if legacy else (
+            WEAPON_UPGRADES
+            + ["Progressive Viscera Bag Upgrade"] * 4
+            + ["Progressive Weapon Slot Upgrade"] * 2
+        ))
         + UNIQUE_FILLER_ITEMS
     )
+
+
+STARTER_WEAPONS = ("Pistol (Weapon)", "Sniper Rifle (Weapon)", "Machine Gun (Weapon)")
+
+
+def selected_pool(world):
+    options = world.options
+    fixed = get_fixed_item_names(options.weapon_mode.current_key, options.zoot_zoey_legacy.value)
+    if options.randomize_first_weapon.value:
+        fixed.append("Pistol (Weapon)")
+    return [name for name in fixed
+            if (options.map_items.value or not name.startswith("Map: "))
+            and (options.cassette_items.value or not name.startswith("Cassette: "))
+            and (options.viscera_protection.current_key != "all_deaths" or name != "Progressive Viscera Bag Upgrade")]
+
+
+def starter_cost(world, weapon):
+    # The playable gun replaces both unique crafting components.
+    from .Rules import CRAFTING_PARTS
+    if world.options.weapon_mode.current_key == "crafting":
+        return CRAFTING_PARTS.get(weapon.removesuffix(" (Weapon)"), (weapon,))
+    return (weapon,)
+
+
+def choose_starter(world):
+    reserved = world.options.start_inventory_from_pool.value
+    eligible = [gun for gun in STARTER_WEAPONS
+                if not any(reserved.get(part) for part in starter_cost(world, gun))]
+    if not eligible:
+        raise OptionError("Leave one of Pistol, Sniper Rifle or Machine Gun available for Jakob's check.")
+    return world.random.choice(eligible)
 
 
 def validate_start_inventory(world) -> None:
@@ -224,7 +270,7 @@ def validate_start_inventory(world) -> None:
     aliases = WEAPON_START_ALIASES if mode == "direct" else {
         direct: blueprint for blueprint, direct in WEAPON_START_ALIASES.items()
     }
-    available = Counter(get_fixed_item_names(mode))
+    available = Counter(selected_pool(world))
     requested = Counter()
     for name, count in world.options.start_inventory_from_pool.value.items():
         if type(count) is not int or count < 0:
@@ -235,7 +281,9 @@ def validate_start_inventory(world) -> None:
         if count == 0:
             continue
         canonical = aliases.get(name, name)
-        if canonical not in available and canonical not in FILLER_ITEM_NAMES:
+        if canonical == RECIPE_BUFF and not world.options.recipe_buffs.value:
+            raise OptionError("Enable recipe_buffs to request Random Recipe Buff as a starting item.")
+        if canonical not in available and canonical not in START_FILLER_NAMES:
             raise OptionError(
                 f"Laika slot {world.player}: start_inventory_from_pool item {name!r} "
                 f"is not in the {mode} pool. Blueprint weapon names work in both "
@@ -260,22 +308,28 @@ def create_item_pool(world) -> list:
     This keeps the World class focused on Archipelago lifecycle methods while
     leaving the static item-pool composition in one easy-to-audit place.
     """
-    fixed_names = get_fixed_item_names(world.options.weapon_mode.current_key)
+    fixed_names = selected_pool(world)
+    if world.first_weapon:
+        for part in starter_cost(world, world.first_weapon):
+            fixed_names.remove(part)
+        world.multiworld.get_location("First Weapon: Jakob", world.player).place_locked_item(
+            world.create_item(world.first_weapon)
+        )
     total_locations = len(world.multiworld.get_unfilled_locations(world.player))
     filler_slots = total_locations - len(fixed_names)
     requested = world.options.start_inventory_from_pool.value
-    reserved_filler = sum(requested.get(name, 0) for name in FILLER_ITEM_NAMES)
+    reserved_filler = sum(requested.get(name, 0) for name in START_FILLER_NAMES)
     if filler_slots < 0 or reserved_filler > filler_slots:
         raise OptionError(
             f"Laika slot {world.player}: start_inventory_from_pool requests "
-            f"{reserved_filler} currency/ingredient copies, but this pool has "
+            f"{reserved_filler} filler copies, but this pool has "
             f"{max(0, filler_slots)} random filler slots. Reduce their combined quantity."
         )
 
     pool = [world.create_item(name) for name in fixed_names]
     # Guarantee these copies exist even when weighted filler would not roll them.
     # Core owns precollection, removal, and replacement; do not do those twice.
-    for name in FILLER_ITEM_NAMES:
+    for name in START_FILLER_NAMES:
         pool.extend(world.create_item(name) for _ in range(requested.get(name, 0)))
 
     while len(pool) < total_locations:

@@ -565,7 +565,7 @@ public partial class LaikaMod
                 if (!LaikaMod.TryGetLocationDefinition(cassetteId, out definition))
                     return;
 
-                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                     return;
 
                 // If this cassette location has already been checked, the boombox should stay gone,
@@ -628,7 +628,7 @@ public partial class LaikaMod
                 if (__instance == null)
                     return;
 
-                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                     return;
 
                 if (LaikaMod.IsGrantingAPItem)
@@ -730,7 +730,7 @@ public partial class LaikaMod
                 if (__instance == null)
                     return;
 
-                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                     return;
 
                 string cassetteId;
@@ -800,7 +800,7 @@ public partial class LaikaMod
                 if (cassette == null || string.IsNullOrEmpty(cassette.id))
                     return true;
 
-                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+                if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                     return true;
 
                 APLocationDefinition definition;
@@ -884,7 +884,7 @@ public partial class LaikaMod
     {
         static void Prefix(string cassetteId, Action finishedCallback, bool silent)
         {
-            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                 return;
 
             try
@@ -946,7 +946,7 @@ public partial class LaikaMod
 
         static void Postfix(string cassetteId, Action finishedCallback, bool silent, bool __result)
         {
-            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                 return;
 
             try
@@ -1004,7 +1004,7 @@ public partial class LaikaMod
     {
         static void Postfix(CassetteData cassette, bool silent, bool __result)
         {
-            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled || !WorldOptions.CassetteChecks)
                 return;
 
             try
@@ -1171,6 +1171,7 @@ public partial class LaikaMod
                 if (itemData == null)
                     return;
 
+                if (itemData is CassetteData && !WorldOptions.CassetteChecks) return;
                 LaikaMod.ActiveShopPurchaseItemId = itemData.id;
 
                 LaikaMod.LogInfo(

@@ -1,4 +1,4 @@
-﻿using Laika.Cassettes;
+using Laika.Cassettes;
 using Laika.Inventory;
 using Laika.UI.InGame.Inventory;
 using System;
@@ -51,6 +51,95 @@ public partial class LaikaMod
     internal static void LogError(string message)
     {
         Log.LogError(TimestampAPMessage(message));
+    }
+
+    internal static bool WriteSupportSnapshot()
+    {
+        try
+        {
+            var state = SessionState;
+            var client = ArchipelagoClientManager.Instance;
+            if (state == null) return false;
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var controllers = MonoSingleton<PlayerControllersManager>.Instance;
+            var dialogue = DialogueFSMLauncher.activeFSM;
+            var journal = state.QuestCheckJournal;
+            var pending = new List<string>();
+            foreach (var item in PendingItemQueue)
+                if (item != null) pending.Add(item.Id + " x" + item.Amount);
+            LogInfo($"Support snapshot | Scene={scene.name}, save={ActiveSaveSlotIndex + 1}, AP={state.APEnabled}, " +
+                $"connected={client != null && client.IsConnected}, matching login={client != null && client.QuestRecoveryConnectionMatches}, " +
+                $"save ready={IsCheckRecoverySaveReady()}, items ready={CanProcessAPItems()}, " +
+                $"checks={lastQuestRecoveryWarning ?? checkPauseReason ?? "no pause reported"}.");
+            LogInfo("Controls=" + (controllers == null ? "unavailable" : controllers.BlockingFlags.ToString()) +
+                ", dialogue=" + (dialogue == null ? "none" : dialogue.gameObject.name) +
+                ", items processed=" + state.LastProcessedReceivedItemIndex +
+                ", pending=" + (pending.Count == 0 ? "none" : string.Join(", ", pending)) +
+                ", weapon mode=" + WorldOptions.WeaponMode + ", DeathLink=" + WorldOptions.DeathLinkEnabled + ".");
+            if (state.APEnabled)
+            {
+                int bags, slots;
+                LogInfo($"Puppy flower received={state.HeartglazeFlowerReceivedFromAP}, " +
+                    $"pickup goal={CompletedFlag("Q_D_S_Flower_FindFlower")}, " +
+                    $"quest closed={CompletedFlag("Q_D_S_Flower_COMPLETED")}, " +
+                    $"harpoon receipts={state.HarpoonPiece1ReceivedFromAP}/{state.HarpoonPiece2ReceivedFromAP}, " +
+                    $"tutorial gun={CompletedFlag("G_GUN_RECEIVED")}.");
+                LogInfo($"Campfire recipes learned={CurrentRecipeCount}/{RecipeCount}, goal={WorldOptions.RecipeGoalAmount}, " +
+                    $"checks={WorldOptions.RecipeChecks}, buffs={WorldOptions.RecipeBuffs}, random cooking={WorldOptions.RandomizeCookingBuffs}.");
+                LogInfo($"Legacy shops={WorldOptions.ZootZoeyLegacy}, shrine checks={WorldOptions.TeleportShrineChecks}, " +
+                    $"travel from map={WorldOptions.TeleportAnywhere}, free travel={CompletedFlag("G_FREE_TELEPORTS_UNLOCKED")}.");
+                if (ReadCapacity("MONEYSACKS", out bags) && ReadCapacity("BIKEWEAPONS", out slots))
+                    LogInfo($"Viscera bags={bags}/6, weapon slots={slots}/4.");
+            }
+            if (state.APEnabled && journal != null && journal.EarnedLocations != null &&
+                client != null && client.QuestRecoveryConnectionMatches && journal.SaveSlot == ActiveSaveSlotIndex &&
+                ArchipelagoClientManager.SameSession(journal.SessionIdentity, state.SessionIdentityKey))
+            {
+                var waiting = new List<string>();
+                foreach (long id in journal.EarnedLocations)
+                    if (!client.IsQuestCheckServerConfirmed(id))
+                        waiting.Add(id + (client.HasRoomLocation(id) ? "" : " (absent from room)"));
+                LogInfo("Recorded checks=" + journal.EarnedLocations.Count + ", saved=" + !journal.Dirty +
+                    ", awaiting server=" + (waiting.Count == 0 ? "none" : string.Join(", ", waiting)) + ".");
+            }
+            LogEnemyGroups();
+            return true;
+        }
+        catch (Exception ex) { LogWarning("Could not finish support snapshot: " + ex); return false; }
+    }
+
+    // This scene scan only runs on F7. Two enemies near one another can be
+    // intentional. A shared live spawner is more useful evidence for a report.
+    private static void LogEnemyGroups()
+    {
+        var seen = new HashSet<int>();
+        var enemies = UnityEngine.Object.FindObjectsOfType<BasicEnemy>();
+        int repeats = 0;
+        foreach (var enemy in enemies)
+        {
+            if (enemy == null || enemy.Spawner == null) continue;
+            var spawner = enemy.Spawner;
+            if (seen.Add(spawner.GetInstanceID())) continue;
+            ++repeats;
+            if (repeats <= 5)
+                LogInfo($"Shared enemy source {spawner.name} ({spawner.ID}) at {spawner.transform.position}.");
+        }
+        LogInfo($"Enemies in scene={enemies.Length}, distinct linked spawners={seen.Count}, extra links={repeats}.");
+    }
+
+    // Fixed-size, monotonic throttling for recurring failures only.
+    private static readonly Dictionary<string, long> lastWarningAt = new Dictionary<string, long>();
+    internal static void LogWarningOccasionally(string key, string message)
+    {
+        long now = APLogClock.ElapsedMilliseconds;
+        lock (lastWarningAt)
+        {
+            long previous;
+            if (lastWarningAt.TryGetValue(key, out previous) && now - previous < 30000) return;
+            if (lastWarningAt.Count >= 256) lastWarningAt.Clear();
+            lastWarningAt[key] = now;
+        }
+        LogWarning(message);
     }
 
     // Adds a player-facing AP activity line to the recent overlay.
@@ -155,7 +244,11 @@ public partial class LaikaMod
             return "#FFB86C"; // puppy gift orange
 
         // Currency / filler / general resource.
-        if (itemId == 1907L)
+        if (itemId == 2120L) return "#F6F77D"; // lemon yellow for cooking buffs
+        if (itemId == 2100L || itemId == 2101L)
+            return "#FFD166";
+
+        if (itemId == 1907L || (itemId >= 2110L && itemId <= 2113L))
             return "#82AAFF"; // periwinkle blue
 
         // Ingredients.
@@ -603,6 +696,9 @@ public partial class LaikaMod
                 );
             }
 
+            if (snapshot.RecipesEnabled)
+                categoryParts.Add(BuildColoredGoalCategory("Recipes", snapshot.RecipesComplete, snapshot.RecipesLearned));
+
             if (snapshot.WastelandersEnabled)
             {
                 categoryParts.Add(
@@ -682,6 +778,11 @@ public partial class LaikaMod
                     remainingGifts
                 );
             }
+
+            if (snapshot.RecipesEnabled)
+                lines.Add(OverlayColor("#79E5BF", "<b>Campfire recipes learned:</b> ") +
+                    snapshot.RecipesLearned + "/" + RecipeCount + " (goal " + WorldOptions.RecipeGoalAmount +
+                    (snapshot.RecipesComplete ? ", complete)" : ")"));
 
             if (snapshot.WastelandersEnabled && !snapshot.WastelandersComplete)
             {
@@ -850,7 +951,7 @@ public partial class LaikaMod
             return;
 
         // Hide before throttling; AP-off must not scan UI or rebuild goal/log text.
-        if (SessionState == null || !SessionState.APEnabled)
+        if (gameplayHooks == null || SessionState == null || !SessionState.APEnabled)
         {
             DevOverlayStatusText.transform.parent.gameObject.SetActive(false);
             DevOverlayRecentLogText.transform.parent.gameObject.SetActive(false);
@@ -866,7 +967,16 @@ public partial class LaikaMod
 
         ApplyDevOverlaySafeRootScale();
 
-        bool vanillaSettingsOpen = IsVanillaSettingsScreenOpen();
+        var ui = MonoSingleton<Laika.UI.InGame.InGameUIManager>.Instance;
+        bool hide = ShowAPSettingsPopup || IsActuallyOnTitleScreen() ||
+            (ui != null && ui.IsScreenOpen) || DialogueFSMLauncher.activeFSM != null;
+        if (hide)
+        {
+            DevOverlayStatusText.transform.parent.gameObject.SetActive(false);
+            DevOverlayRecentLogText.transform.parent.gameObject.SetActive(false);
+            if (DevOverlayGoalText != null) DevOverlayGoalText.gameObject.SetActive(false);
+            return;
+        }
 
         string connectionState = "Not Connected";
 
@@ -908,19 +1018,18 @@ public partial class LaikaMod
             DevOverlayGoalText.text = goalChecklistText;
             DevOverlayGoalText.gameObject.SetActive(
                 shouldShowStatus &&
-                !vanillaSettingsOpen &&
                 !string.IsNullOrEmpty(goalChecklistText)
             );
         }
 
-        DevOverlayStatusText.transform.parent.gameObject.SetActive(shouldShowStatus && !vanillaSettingsOpen);
+        DevOverlayStatusText.transform.parent.gameObject.SetActive(shouldShowStatus);
         bool shouldShowRecentLog =
             ShowRecentLogOverlay &&
             ShouldShowAPActivityOverlay();
 
-        DevOverlayRecentLogText.transform.parent.gameObject.SetActive(shouldShowRecentLog && !vanillaSettingsOpen);
+        DevOverlayRecentLogText.transform.parent.gameObject.SetActive(shouldShowRecentLog);
 
-        if (ShowRecentLogOverlay)
+        if (shouldShowRecentLog)
         {
             DevOverlayRecentLogText.text =
                 "Recent AP Activity:\n\n" +
@@ -932,77 +1041,8 @@ public partial class LaikaMod
         }
     }
 
-    internal static bool IsVanillaSettingsScreenOpen()
+    internal static void EnsureRuntimeDevOverlay()
     {
-        try
-        {
-            // TMP text path
-            foreach (TMPro.TMP_Text tmp in Resources.FindObjectsOfTypeAll<TMPro.TMP_Text>())
-            {
-                if (tmp == null || tmp.text == null || tmp.gameObject == null)
-                    continue;
-
-                if (!tmp.gameObject.activeInHierarchy)
-                    continue;
-
-                string text = tmp.text.Trim().ToUpperInvariant();
-
-                if (IsVanillaSettingsMarkerText(text))
-                    return true;
-            }
-
-            // Unity UI Text path
-            foreach (UnityEngine.UI.Text uiText in Resources.FindObjectsOfTypeAll<UnityEngine.UI.Text>())
-            {
-                if (uiText == null || uiText.text == null || uiText.gameObject == null)
-                    continue;
-
-                if (!uiText.gameObject.activeInHierarchy)
-                    continue;
-
-                string text = uiText.text.Trim().ToUpperInvariant();
-
-                if (IsVanillaSettingsMarkerText(text))
-                    return true;
-            }
-        }
-        catch
-        {
-        }
-
-        return false;
-    }
-
-    private static bool IsVanillaSettingsMarkerText(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        return
-            text == "SCREEN RESOLUTION" ||
-            text == "FULLSCREEN" ||
-            text == "V-SYNC" ||
-            text == "FRAME RATE CAP" ||
-            text == "LANGUAGE" ||
-            text == "SCREEN SHAKE" ||
-            text == "CONTROLLER RUMBLE" ||
-            text == "GAMEPAD BIKE SENSITIVITY" ||
-            text == "ACCESSIBILITY" ||
-            text == "AUTO AIM" ||
-            text == "WALKIE SLOW TIME" ||
-            text == "RESET DEFAULTS";
-    }
-
-    // This parameter is only used as a safe creation hook.
-    // The controller itself is created on its own persistent object.
-    internal static void EnsureRuntimeDevOverlay(WeaponsOverlay weaponsOverlay)
-    {
-        if (weaponsOverlay == null)
-        {
-            LogWarning("EnsureRuntimeDevOverlay: WeaponsOverlay was null.");
-            return;
-        }
-
         if (ActiveDevOverlayController != null)
             return;
 
@@ -1033,7 +1073,6 @@ public partial class LaikaMod
         private bool updateLoggedOnce = false;
         private Rect apDebugPanelRect = new Rect(10f, 10f, 340f, 420f);
         private bool showAPDebugPanel = false;
-        private Coroutine apPollCoroutine;
         private string hostInput = "";
         private string portInput = "";
         private string slotNameInput = "";
@@ -1051,52 +1090,11 @@ public partial class LaikaMod
             LaikaMod.Log.LogInfo("DevOverlayController OnEnable() fired.");
             InitializeOverlay();
 
-            if (apPollCoroutine == null)
-            {
-                apPollCoroutine = StartCoroutine(APPollLoop());
-                LaikaMod.LogInfo("AP POLL: started DevOverlayController coroutine.");
-            }
-        }
-
-        private void OnDisable()
-        {
-            if (apPollCoroutine != null)
-            {
-                StopCoroutine(apPollCoroutine);
-                apPollCoroutine = null;
-                LaikaMod.LogInfo("AP POLL: stopped DevOverlayController coroutine.");
-            }
-        }
-
-        private System.Collections.IEnumerator APPollLoop()
-        {
-            while (true)
-            {
-                if (LaikaMod.SessionState != null && LaikaMod.SessionState.APEnabled &&
-                    ArchipelagoClientManager.Instance != null)
-                {
-                    if (ArchipelagoClientManager.Instance.IsConnected)
-                    {
-                        try
-                        {
-                            LaikaMod.ReceivedItemPumpRequested = false;
-                            ArchipelagoClientManager.Instance.PumpReceivedItems();
-                        }
-                        catch (Exception ex)
-                        {
-                            // An unexpected error must not kill the persistent loop.
-                            LaikaMod.LogError("AP POLL: received-item pump failed:\n" + ex);
-                        }
-                    }
-                }
-
-                yield return new WaitForSecondsRealtime(0.25f);
-            }
         }
 
         void Update()
         {
-            if (LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
+            if (gameplayHooks == null || LaikaMod.SessionState == null || !LaikaMod.SessionState.APEnabled)
             {
                 LaikaMod.RefreshDevOverlay();
                 return;
@@ -1106,6 +1104,8 @@ public partial class LaikaMod
                 InitializeOverlay();
             // This persistent controller is known to tick in gameplay. Do not
             // rely on the plugin component's Update to show activity/goals.
+            if (ShowRecentLogOverlay && Time.unscaledTime >= hideRecentLogsAt)
+                ShowRecentLogOverlay = false;
             LaikaMod.RefreshDevOverlay();
 
             try
@@ -1114,6 +1114,7 @@ public partial class LaikaMod
                     !LaikaMod.HeartglazeFlowerCleanupDone &&
                     Time.realtimeSinceStartup >= LaikaMod.HeartglazeFlowerCleanupReadyAt)
                 {
+                    LaikaMod.HeartglazeFlowerCleanupReadyAt = Time.realtimeSinceStartup + 1f;
                     if (LaikaMod.IsHeartglazeQuestReadyForFlowerRemoval())
                     {
                         LaikaMod.TryCleanupHeartglazeAfterQuestUpdate(
@@ -1138,45 +1139,8 @@ public partial class LaikaMod
                 LaikaMod.Log.LogInfo("DevOverlayController Update() is running.");
             }
 
-            if (LaikaMod.IsAPSettingsInputFocused())
-            {
-                Input.ResetInputAxes();
-                return;
-            }
-
-            if (APSettingsPanelObject != null && APSettingsPanelObject.activeSelf)
-            {
-                RectTransform rect = APSettingsPanelObject.GetComponent<RectTransform>();
-
-                if (Input.GetMouseButtonDown(0))
-                {
-                    Vector2 mousePos = Input.mousePosition;
-
-                    RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                        rect,
-                        mousePos,
-                        null,
-                        out APPanelDragOffset
-                    );
-
-                    if (RectTransformUtility.RectangleContainsScreenPoint(rect, mousePos))
-                    {
-                        DraggingAPPanel = true;
-                    }
-                }
-
-                if (Input.GetMouseButtonUp(0))
-                {
-                    DraggingAPPanel = false;
-                }
-
-                if (DraggingAPPanel)
-                {
-                    rect.position = Input.mousePosition;
-                }
-            }
-
-
+            // Title controls handle pointer input themselves. Dragging here used to
+            // snap the window to the cursor whenever any field was clicked.
         }
 
         void OnGUI()
@@ -1242,17 +1206,10 @@ public partial class LaikaMod
         // This makes each new recent-log event extend the panel's visibility window.
         public void ResetRecentLogAutoHideTimer()
         {
-            CancelInvoke(nameof(HideRecentLogs));
-            Invoke(nameof(HideRecentLogs), LaikaMod.RecentLogAutoHideDelaySeconds);
+            hideRecentLogsAt = Time.unscaledTime + RecentLogAutoHideDelaySeconds;
         }
 
-        // Called by Invoke(...) after RecentLogAutoHideDelaySeconds of inactivity.
-        private void HideRecentLogs()
-        {
-            LaikaMod.Log.LogInfo("Recent log overlay auto-hidden.");
-            LaikaMod.ShowRecentLogOverlay = false;
-            LaikaMod.RefreshDevOverlay();
-        }
+        private float hideRecentLogsAt;
 
         private void InitializeOverlay()
         {
@@ -1266,7 +1223,7 @@ public partial class LaikaMod
 
             initialized = true;
 
-            LaikaMod.ShowRecentLogOverlay = false;
+            ResetRecentLogAutoHideTimer();
 
             LaikaMod.RefreshDevOverlay();
             LaikaMod.Log.LogInfo("DevOverlayController initialized runtime overlay.");

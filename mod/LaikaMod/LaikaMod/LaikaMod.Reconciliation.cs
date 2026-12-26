@@ -22,6 +22,7 @@ public partial class LaikaMod
         {
             case ItemKind.Weapon:
             case ItemKind.WeaponUpgrade:
+            case ItemKind.Capacity:
             case ItemKind.KeyItem:
             case ItemKind.PuppyTreat:
             case ItemKind.Collectible:
@@ -46,6 +47,13 @@ public partial class LaikaMod
             {
                 case ItemKind.Weapon:
                     return TryBuildMissingWeaponReconcileItem(expectedItem, out missingItem);
+
+                case ItemKind.Capacity:
+                    int current;
+                    if (WorldOptions.ZootZoeyLegacy || !ReadCapacity(expectedItem.Id, out current) ||
+                        current >= CapacityTarget(expectedItem.Id, expectedItem.Amount)) return false;
+                    missingItem = expectedItem;
+                    return true;
 
                 case ItemKind.WeaponUpgrade:
                     return TryBuildMissingWeaponUpgradeReconcileItem(expectedItem, out missingItem);
@@ -121,7 +129,7 @@ public partial class LaikaMod
                 expectedItem.DisplayName
             );
 
-            LogInfo($"AP RECONCILE: weapon upgrade still waiting for weapon -> {missingItem}");
+            if (VerboseDiagnostics) LogInfo($"AP RECONCILE: weapon upgrade still waiting for weapon -> {missingItem}");
             return true;
         }
 
@@ -165,18 +173,27 @@ public partial class LaikaMod
 
         if (WasVanillaConsumedAPItem(expectedItem.Kind, expectedItem.Id))
         {
-            LogInfo(
+            if (VerboseDiagnostics) LogInfo(
                 $"AP RECONCILE: not restoring {expectedItem.Id} because vanilla consumed this AP item."
             );
 
             return false;
         }
 
+        // Rebuild the receipt flag for an older slot even when the temporary
+        // physical flower is already in inventory. Never infer a delivery from it.
+        if (expectedItem.Kind == ItemKind.KeyItem && expectedItem.Id == "I_PUPPY_FLOWER" &&
+            SessionState != null && !SessionState.HeartglazeFlowerReceivedFromAP)
+        {
+            missingItem = expectedItem;
+            return true;
+        }
+
         if (expectedItem.Kind == ItemKind.KeyItem && IsHarpoonPieceId(expectedItem.Id))
         {
             if (WasHarpoonPieceReceivedFromAP(expectedItem.Id))
             {
-                LogInfo(
+                if (VerboseDiagnostics) LogInfo(
                     $"AP RECONCILE: deferred harpoon piece already recorded from AP, not restoring to vanilla inventory yet -> {expectedItem.Id}"
                 );
 
@@ -240,33 +257,8 @@ public partial class LaikaMod
         if (expectedItem == null || string.IsNullOrEmpty(expectedItem.Id))
             return false;
 
-        bool apVisualUnlocked = HasAPMapUnlock(expectedItem.Id);
-
-        var progressionManager = MonoSingleton<ProgressionManager>.Instance;
-        bool vanillaUnlocked =
-            progressionManager != null &&
-            progressionManager.ProgressionData != null &&
-            progressionManager.ProgressionData.HasMapAreaUnlocked(expectedItem.Id);
-
-        if (apVisualUnlocked)
-        {
-            RefreshMapAreaVisuals(expectedItem.Id);
-
-            LogInfo(
-                $"AP RECONCILE: AP map area already available, refreshed visuals -> {expectedItem.Id} " +
-                $"apVisualUnlocked={apVisualUnlocked}, vanillaUnlocked={vanillaUnlocked}"
-            );
-
-            return false;
-        }
-
-        if (vanillaUnlocked)
-        {
-            LogInfo(
-                $"AP RECONCILE: vanilla has map area unlocked, but AP has not granted it yet -> {expectedItem.Id}. " +
-                $"Treating as missing for AP visual state."
-            );
-        }
+        // Existing visuals are refreshed in one pass per reconciliation.
+        if (HasAPMapUnlock(expectedItem.Id)) return false;
 
         missingItem = new PendingItem(
             ItemKind.MapUnlock,
@@ -428,51 +420,33 @@ public partial class LaikaMod
         return SessionState.APUnlockedMapAreaIds.Contains(mapAreaId);
     }
 
-    internal static void RefreshMapAreaVisuals(string mapAreaId)
+    private static readonly FieldInfo MapVisualId = typeof(MapArea).GetField(
+        "mapAreaID", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    internal static void RefreshMapAreaVisuals(string mapAreaId, HashSet<string> refreshBatch = null)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(mapAreaId))
-                return;
-
-            int found = 0;
-
-            MapArea[] mapAreas = UnityEngine.Object.FindObjectsOfType<MapArea>(true);
-
-            foreach (MapArea mapArea in mapAreas)
+            if (refreshBatch == null && string.IsNullOrWhiteSpace(mapAreaId)) return;
+            if (MapVisualId == null)
             {
-                if (mapArea == null)
-                    continue;
-
-                FieldInfo field = typeof(MapArea).GetField(
-                    "mapAreaID",
-                    BindingFlags.Instance | BindingFlags.NonPublic
-                );
-
-                if (field == null)
-                {
-                    LogWarning("MAP REFRESH: could not find MapArea.mapAreaID field.");
-                    return;
-                }
-
-                string currentId = field.GetValue(mapArea) as string;
-
-                if (!string.Equals(currentId, mapAreaId, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                found++;
-
-                mapArea.gameObject.SetActive(true);
-                mapArea.Enable(true);
-
-                LogInfo($"MAP REFRESH: enabled MapArea object {mapArea.name} for {mapAreaId}.");
+                LogWarningOccasionally("map-id", "Map refresh unavailable. Game field MapArea.mapAreaID was not found.");
+                return;
             }
-
-            LogInfo($"MAP REFRESH: found {found} MapArea object(s) for {mapAreaId}.");
+            int found = 0;
+            foreach (var area in UnityEngine.Object.FindObjectsOfType<MapArea>(true))
+            {
+                if (area == null) continue;
+                string id = MapVisualId.GetValue(area) as string;
+                if (refreshBatch != null ? !refreshBatch.Contains(id) :
+                    !string.Equals(id, mapAreaId, StringComparison.OrdinalIgnoreCase)) continue;
+                found++;
+                if (!area.gameObject.activeSelf) area.gameObject.SetActive(true);
+                area.Enable(true);
+            }
+            if (VerboseDiagnostics || (MapVisibilityDiagnostics != null && MapVisibilityDiagnostics.Value))
+                LogInfo("Map refresh: " + found + " visuals for " + (mapAreaId ?? "received maps") + ".");
         }
-        catch (Exception ex)
-        {
-            LogWarning($"RefreshMapAreaVisuals failed for {mapAreaId}:\n{ex}");
-        }
+        catch (Exception ex) { LogWarning("Map refresh failed for " + (mapAreaId ?? "received maps") + ": " + ex); }
     }
 }

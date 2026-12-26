@@ -196,4 +196,102 @@ LOCATION_TABLE = {
     "The Big Tree: Collapse Floor B": 160005,
     "The Big Tree: Collapse Floor C": 160006,
     "The Big Tree: Collapse Floor D": 160007,
+    "Zoot: Viscera Bag Upgrade 1": 170000,
+    "Zoot: Viscera Bag Upgrade 2": 170001,
+    "Zoot: Viscera Bag Upgrade 3": 170002,
+    "Zoot: Viscera Bag Upgrade 4": 170003,
+    "Zoot: Weapon Slot Upgrade 1": 170004,
+    "Zoot: Weapon Slot Upgrade 2": 170005,
+    "Zoey: Pistol Level 2": 170006,
+    "Zoey: Pistol Level 3": 170007,
+    "Zoey: Pistol Level 4": 170008,
+    "Zoey: Craft Shotgun": 170009,
+    "Zoey: Shotgun Level 2": 170010,
+    "Zoey: Shotgun Level 3": 170011,
+    "Zoey: Shotgun Level 4": 170012,
+    "Zoey: Craft Sniper Rifle": 170013,
+    "Zoey: Sniper Rifle Level 2": 170014,
+    "Zoey: Sniper Rifle Level 3": 170015,
+    "Zoey: Sniper Rifle Level 4": 170016,
+    "Zoey: Craft Machine Gun": 170017,
+    "Zoey: Machine Gun Level 2": 170018,
+    "Zoey: Machine Gun Level 3": 170019,
+    "Zoey: Machine Gun Level 4": 170020,
+    "Zoey: Craft Rocket Launcher": 170021,
+    "Zoey: Rocket Launcher Level 2": 170022,
+    "Zoey: Rocket Launcher Level 3": 170023,
+    "Zoey: Rocket Launcher Level 4": 170024,
+    "Zoey: Craft Crossbow": 170025,
+    "Zoey: Crossbow Level 2": 170026,
+    "Zoey: Crossbow Level 3": 170027,
+    "Zoey: Crossbow Level 4": 170028,
+    "Teleport Shrine: Camp": 171000,
+    "First Weapon: Jakob": 172000,
+    "Teleport Shrine: Where Birds Lurk": 171001,
+    "Teleport Shrine: Where Doom Fell": 171002,
+    "Teleport Shrine: Where Iron Caresses the Sky": 171003,
+    "Teleport Shrine: Ancestors - Lower": 171004,
+    "Teleport Shrine: Ancestors - Upper": 171005,
+    "Teleport Shrine: Mines Entrance": 171006,
+    "Teleport Shrine: Mines Laboratory": 171007,
+    "Teleport Shrine: Seaport Entrance": 171008,
+    "Teleport Shrine: Lighthouse": 171009,
+    "Teleport Shrine: Big Tree Entrance": 171010,
+    "Teleport Shrine: Big Tree Library": 171011,
+    "Teleport Shrine: Big Tree Summit": 171012,
+    "Teleport Shrine: Floating City": 171013,
+    "Recipe: Rice Noodle Soup": 173000,
+    "Recipe: Grandma's Meatballs": 173001,
+    "Recipe: Sardines Al Ajillo": 173002,
+    "Recipe: Vegan Tortilla": 173003,
+    "Recipe: Soup and Stew Leftovers": 173004,
+    "Recipe: Jackfruit Arepa": 173005,
+    "Recipe: Rice Sausage": 173006,
+    "Recipe: Bean Stew": 173007,
+    "Recipe: Bloody Spirit": 173008,
+    "Recipe: Grilled Chillies": 173009,
+    "Recipe: Yellow Rice": 173010,
+    "Recipe: Croquettes": 173011,
+    "Recipe: Garlic Soup": 173012,
+    "Recipe: Rice Burger": 173013,
+    "Recipe: Espeto": 173014,
+    "Recipe: Extra Spicy Taco": 173015,
+    "Recipe: Carajillo": 173016,
 }
+
+# Example combinations. Named ingredient recipes take priority over generic ones.
+RECIPE_INGREDIENTS = {
+    "Recipe: Rice Noodle Soup": "Flavor Bomb + Filler + Vending Juice",
+    "Recipe: Grandma's Meatballs": "Flavor Bomb + Vending Juice + Military Supply",
+    "Recipe: Sardines Al Ajillo": "Oily Sardines + Lemon + Red Garlic",
+    "Recipe: Vegan Tortilla": "Flavor Bomb + Filler + Flavor Bomb",
+    "Recipe: Soup and Stew Leftovers": "Flavor Bomb + Military Supply + Flavor Bomb",
+    "Recipe: Jackfruit Arepa": "Filler + Vending Juice + Military Supply",
+    "Recipe: Rice Sausage": "3x Filler",
+    "Recipe: Bean Stew": "Filler + Vending Juice + Filler",
+    "Recipe: Bloody Spirit": "3x Vending Juice",
+    "Recipe: Grilled Chillies": "3x Flavor Bomb",
+    "Recipe: Yellow Rice": "Flavor Bomb + Filler + Military Supply",
+    "Recipe: Croquettes": "Vending Juice + Military Supply + Vending Juice",
+    "Recipe: Garlic Soup": "Flavor Bomb + Vending Juice + Flavor Bomb",
+    "Recipe: Rice Burger": "Filler + Military Supply + Filler",
+    "Recipe: Espeto": "3x Military Supply",
+    "Recipe: Extra Spicy Taco": "Ghost Pepper + Canned Corn + Blood Beans",
+    "Recipe: Carajillo": "2x Coffee Can + Mini-Whiskey",
+}
+
+
+def enabled_location(world, name: str) -> bool:
+    if name in RECIPE_INGREDIENTS:
+        return bool(world.options.recipe_checks.value)
+    if name == "First Weapon: Jakob":
+        return bool(world.options.randomize_first_weapon.value)
+    if name.startswith("Map Piece: "):
+        return bool(world.options.map_checks.value)
+    if name.startswith("Cassette Tape: "):
+        return bool(world.options.cassette_checks.value)
+    if name.startswith(("Zoot: ", "Zoey: ")):
+        return not world.options.zoot_zoey_legacy.value
+    if name.startswith("Teleport Shrine: "):
+        return bool(world.options.teleport_shrine_checks.value)
+    return True

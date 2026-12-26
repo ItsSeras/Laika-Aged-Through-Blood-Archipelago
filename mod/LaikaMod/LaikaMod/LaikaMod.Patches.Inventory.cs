@@ -102,7 +102,10 @@ public partial class LaikaMod
 
                 if (LaikaMod.IsGrantingAPItem)
                 {
-                    LaikaMod.LogInfo($"InventoryManager_AddItem_APLocationPatch: allowed AP-granted item {item.id}.");
+                    // Let the inventory run its callbacks immediately, even while the modal UI is busy.
+                // The grant queue presents this receipt once with its actual sender.
+                silent = true;
+                if (VerboseDiagnostics) LogInfo($"AP inventory grant: {item.id}.");
                     return true;
                 }
 

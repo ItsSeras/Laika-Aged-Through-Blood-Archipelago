@@ -10,15 +10,75 @@ using UnityEngine;
 
 public partial class LaikaMod
 {
+    // The brother's pickup FSM goes back to Waiting without EndDialogueFSMLauncher.
+    // Re-entering the same active launcher makes vanilla exit its coroutine after
+    // it has already locked input. Never touch global input flags or Mina's FSM.
+    private const string BrotherQuest = "Q_D_S_EntomBrother";
+    private const string BrotherJar = "I_BUGS_JAR";
+
+    internal static bool IsBrotherPickup(string scene, string name)
+    {
+        return scene == "Wasteland_01_03" && name == "Q_D_S_EntomBrother_Item";
+    }
+
+    private static bool BlockRepeatBrotherPickup(DialogueFSMLauncher launcher)
+    {
+        if (SessionState == null || !SessionState.APEnabled || launcher == null ||
+            !IsBrotherPickup(launcher.gameObject.scene.name, launcher.gameObject.name)) return false;
+        if (DialogueFSMLauncher.activeFSM == launcher) return true;
+        // Remote /collect by itself does not establish a local interaction.
+        var journal = SessionState.QuestCheckJournal;
+        APLocationDefinition jar;
+        return APItemDeliverySaveData != null && ReferenceEquals(questBindingSave, APItemDeliverySaveData) &&
+            BindingMatches(cachedQuestBinding, ActiveSaveSlotIndex, SessionState.SessionIdentityKey) &&
+            JournalMatches(journal, cachedQuestBinding) &&
+            TryGetLocationDefinition(BrotherJar, out jar) && journal.EarnedLocations.Contains(jar.LocationId);
+    }
+
+    [HarmonyPatch(typeof(ProgressionInteractable), "CanInteract")]
+    public static class BrotherPickupPrompt
+    {
+        static void Postfix(ProgressionInteractable __instance, ref bool __result)
+        {
+            if (__result && BlockRepeatBrotherPickup(__instance as DialogueFSMLauncher)) __result = false;
+        }
+    }
+
+    [HarmonyPatch(typeof(DialogueFSMLauncher), "Interact")]
+    public static class BrotherPickupGuard
+    {
+        [HarmonyPriority(Priority.First)]
+        static bool Prefix(DialogueFSMLauncher __instance)
+        {
+            if (!BlockRepeatBrotherPickup(__instance)) return true;
+            LogWarningOccasionally("brother-repeat", "Skipped a repeat interaction with Mina's brother before it could lock input. The jar check and the AP jar item are separate.");
+            return false;
+        }
+    }
+
     // Quest and quest-goal Harmony patches.
     // These bridge vanilla quest completion, AP checks, and AP-specific quest reconciliation.
     [HarmonyPatch(typeof(QuestLog), "TryCloseQuest")]
     public class QuestClosePatch
     {
+        // Bind before vanilla removes/saves the quest. The binding's baseline
+        // excludes old completions, but includes this still-open quest.
+        static void Prefix(string questId)
+        {
+            LaikaMod.BeforeQuestCloseForRecovery(questId);
+        }
+
         static void Postfix(string questId, bool silent, bool __result)
         {
             // Only log successful full quest completions.
             if (!__result)
+                return;
+
+            LaikaMod.LogInfo($"QUEST NATIVE CLOSE: questId={questId}, silent={silent}; recording AP check next.");
+
+            // Persist the earned check before sending; recovery uses the same
+            // path after a crash/disconnect and rejects a different native save.
+            if (!LaikaMod.RecordClosedQuestForRecovery(questId))
                 return;
 
             LaikaMod.LogInfo($"QUEST COMPLETED: questId={questId}, silent={silent}");
@@ -136,12 +196,22 @@ public partial class LaikaMod
         {
             try
             {
-                LaikaMod.LogInfo(
-                    $"QUEST GOAL COMPLETE EVENT: questId={questId}, goalId={goalId}, result={__result}"
-                );
-
                 if (!__result)
+                {
+                    if (SessionState != null && SessionState.APEnabled)
+                    {
+                        var quest = FindActiveQuest(questId);
+                        var current = quest == null ? null : quest.GetCurrentGoal();
+                        string status = quest == null ? "inactive" : current == null ? "no current goal" :
+                            current.GoalId + " (" + current.GetType().Name + ")";
+                        LogWarningOccasionally("goal-" + questId + "/" + goalId,
+                            $"Quest step unchanged: {questId}/{goalId}. Current: {status}." +
+                            (questId == BrotherQuest ? " Jar received from AP: " +
+                                HasReceivedAPItem(ItemKind.KeyItem, BrotherJar) + ". No quest completion forced." : ""));
+                    }
                     return;
+                }
+                LogInfo($"Quest step complete: {questId}/{goalId}.");
 
                 // Heartglaze cleanup.
                 if (questId == "Q_D_S_Flower")
@@ -190,6 +260,30 @@ public partial class LaikaMod
         }
     }
 
+    internal static bool WaitForAPFlower(bool apEnabled, bool received, string item, string owner)
+    {
+        return apEnabled && !received && item == "I_PUPPY_FLOWER" && owner == "PuppyFSM";
+    }
+
+    // The exit checks FindFlower. Puppy checks the actual item instead. I leave
+    // the boss sequence alone and use her normal unfinished dialogue on old saves too.
+    [HarmonyPatch(typeof(Laika.Inventory.PlayMaker.FsmActions.HasItemInInventory), "OnEnter")]
+    public class PuppyFlowerTurnInPatch
+    {
+        static bool Prefix(Laika.Inventory.PlayMaker.FsmActions.HasItemInInventory __instance)
+        {
+            if (SessionState == null || __instance.itemId?.Value != "I_PUPPY_FLOWER" ||
+                !WaitForAPFlower(SessionState.APEnabled, SessionState.HeartglazeFlowerReceivedFromAP,
+                    __instance.itemId.Value, __instance.Fsm.GameObject.name))
+                return true;
+
+            LogInfo("A Heart for Poochie is waiting for the Heartglaze Flower from Archipelago.");
+            __instance.Fsm.Event(__instance.noEvent);
+            __instance.Finish();
+            return false;
+        }
+    }
+
     [HarmonyPatch(typeof(Boss_02_PickFlower), "Enter")]
     public class Boss02PickFlowerLocationPatch
     {
@@ -205,26 +299,30 @@ public partial class LaikaMod
 
     internal static void TryCleanupHeartglazeAfterQuestUpdate(string sourceTag)
     {
-        if (!WaitingToRemoveHeartglazeFlowerAfterQuestUpdate)
-            return;
-
-        if (HeartglazeFlowerCleanupDone)
+        if (!WaitingToRemoveHeartglazeFlowerAfterQuestUpdate || HeartglazeFlowerCleanupDone)
             return;
 
         try
         {
-            if (!WaitingToRemoveHeartglazeFlowerAfterQuestUpdate)
-            {
-                LogInfo($"{sourceTag}: Heartglaze cleanup skipped because cleanup is not armed.");
-                return;
-            }
-
-            if (SessionState != null && SessionState.HeartglazeFlowerReceivedFromAP)
+            if (SessionState == null || !SessionState.APEnabled ||
+                SessionState.HeartglazeFlowerReceivedFromAP ||
+                CompletedFlag("Q_D_S_Flower_COMPLETED"))
             {
                 HeartglazeFlowerCleanupDone = true;
                 WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
+                return;
+            }
 
-                LogInfo($"{sourceTag}: Heartglaze cleanup skipped because Heartglaze Flower was already received from AP.");
+            if (!IsHeartglazeQuestReadyForFlowerRemoval() ||
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.StartsWith("Boss_02"))
+                return;
+
+            var inventory = Singleton<Laika.Inventory.InventoryManager>.Instance;
+            if (inventory == null) return;
+            if (!inventory.HasItem("I_PUPPY_FLOWER", 1))
+            {
+                HeartglazeFlowerCleanupDone = true;
+                WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
                 return;
             }
 
@@ -249,7 +347,7 @@ public partial class LaikaMod
             }
             else
             {
-                LogWarning($"{sourceTag}: tried to remove Heartglaze Flower after quest update, but removal returned false.");
+                LogWarningOccasionally("flower-cleanup", "Could not remove the temporary flower. Puppy still requires the AP delivery.");
             }
         }
         catch (Exception ex)
@@ -614,6 +712,107 @@ public partial class LaikaMod
             {
                 LaikaMod.LogError($"TryCompleteQuestGoalReconcilePatch exception:\n{ex}");
             }
+        }
+    }
+}
+
+// Read-only investigation of the native chapter gates. No rule or flag writes.
+public partial class LaikaMod
+{
+    private static bool chapterAuditEnabled;
+    private static readonly string[] chapterAuditQuests = {
+        "Q_D_0_Tutorial", "Q_D_S_Flower", "Q_D_S_Remnants",
+        "Q_D_1_Mines", "Q_D_2_Lighthouse", "Q_D_3_TheBigTree", BrotherQuest
+    };
+
+    internal static void DumpNativeChapterAudit()
+    {
+        try
+        {
+            var progression = MonoSingleton<Laika.Persistence.ProgressionManager>.Instance;
+            if (progression == null || progression.LocalSaveData == null ||
+                Singleton<QuestLog>.Instance == null ||
+                (MonoSingleton<SceneLoader>.Instance != null &&
+                 MonoSingleton<SceneLoader>.Instance.CurrentSceneIsTitleScreen)) return;
+            chapterAuditEnabled = true;
+            LogInfo("CHAPTER AUDIT: BEGIN; read-only; AP enabled=" +
+                (SessionState != null && SessionState.APEnabled));
+            // Contains native achievement flags and map IDs, not AP credentials.
+            LogInfo("CHAPTER AUDIT: native progression=" + ChapterAuditJson(progression.ProgressionData));
+            foreach (string id in chapterAuditQuests) LogNativeChapterQuest(id);
+            var inventory = Singleton<Laika.Inventory.InventoryManager>.Instance;
+            LogInfo("CHAPTER AUDIT: flower in inventory=" + (inventory != null && inventory.HasItem("I_PUPPY_FLOWER", 1)) +
+                "; received from AP=" + (SessionState != null && SessionState.HeartglazeFlowerReceivedFromAP));
+            // Include inactive scene objects. Prefabs and unloaded scenes are excluded.
+            foreach (var component in Resources.FindObjectsOfTypeAll<MonoBehaviour>())
+            {
+                if (component == null || !component.gameObject.scene.IsValid() ||
+                    !component.gameObject.scene.isLoaded) continue;
+                if (!(component is ProgressionActivator) &&
+                    !(component is ProgressionVisualSwitchObjectActivator)) continue;
+                string config = ChapterAuditJson(component);
+                // All activators in loaded scenes are useful: the tank may test a
+                // dialogue flag whose name does not contain Flower or tank.
+                LogInfo("CHAPTER AUDIT: activator=" + component.GetType().FullName +
+                    "; path=" + ChapterAuditPath(component.gameObject) + "; config=" + config);
+            }
+            LogInfo("CHAPTER AUDIT: END; subsequent war quest additions will be logged until restart.");
+        }
+        catch (Exception ex) { LogWarning("CHAPTER AUDIT: snapshot failed: " + ex); }
+    }
+
+    private static string ChapterAuditJson(object value)
+    {
+        // Avoid adding a compile-time JSONSerializeModule reference to the
+        // user's existing project. The module is provided by the running game.
+        var type = Type.GetType("UnityEngine.JsonUtility, UnityEngine.JSONSerializeModule");
+        if (type == null) return "<Unity JSON serializer unavailable>";
+        var method = type.GetMethod("ToJson", new Type[] { typeof(object) });
+        if (method == null) return "<Unity ToJson unavailable>";
+        return (string)method.Invoke(null, new object[] { value });
+    }
+
+    private static string ChapterAuditPath(GameObject obj)
+    {
+        if (obj == null) return "<null>";
+        string path = obj.name;
+        for (Transform parent = obj.transform.parent; parent != null; parent = parent.parent)
+            path = parent.name + "/" + path;
+        return obj.scene.name + "/" + path;
+    }
+
+    private static void LogNativeChapterQuest(string id)
+    {
+        try
+        {
+            var log = Singleton<QuestLog>.Instance;
+            var data = Singleton<QuestDataLoader>.Instance.FindQuest(id);
+            // Unity serializes private [SerializeField] dependencies and goals.
+            LogInfo("CHAPTER AUDIT: quest=" + id + "; active=" + log.IsQuestActive(id) +
+                "; closed=" + log.completedQuests.Contains(id) +
+                "; IsQuestComplete=" + log.IsQuestComplete(id) +
+                "; config=" + (data == null ? "<missing>" : ChapterAuditJson(data)));
+            LogQuestGoals(id, "CHAPTER AUDIT");
+        }
+        catch (Exception ex) { LogWarning("CHAPTER AUDIT: " + id + ": " + ex.Message); }
+    }
+
+    [HarmonyPatch(typeof(QuestLog), "TryAddNewQuest")]
+    public class ChapterAudit_QuestAddedPatch
+    {
+        static void Postfix(string questId, bool __result)
+        {
+            if (!chapterAuditEnabled || !__result ||
+                (questId != "Q_D_1_Mines" && questId != "Q_D_2_Lighthouse" &&
+                 questId != "Q_D_3_TheBigTree")) return;
+            try
+            {
+                LogInfo("CHAPTER AUDIT: native quest added=" + questId +
+                    "; caller=" + new System.Diagnostics.StackTrace(false));
+                LogNativeChapterQuest("Q_D_S_Flower");
+                LogNativeChapterQuest(questId);
+            }
+            catch (Exception ex) { LogWarning("CHAPTER AUDIT: add trace failed: " + ex.Message); }
         }
     }
 }

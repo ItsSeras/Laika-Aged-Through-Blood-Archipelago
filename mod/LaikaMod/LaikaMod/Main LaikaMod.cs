@@ -1,4 +1,4 @@
-﻿using BepInEx;
+using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using Laika.Persistence;
@@ -10,11 +10,12 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using System.Runtime.InteropServices;
 
 // AP save-state, per-slot persistence, and connection-state helpers.
-[BepInPlugin("com.seras.laikaap", "Laika AP Beta", "0.1.7")]
+[BepInPlugin("com.seras.laikaap", "Laika AP Beta", "0.1.8")]
 // v0.1.7 maintenance note: Title UI lock/refresh work is limited to the title screen; startup logs the compiled module identity and binds opt-in map diagnostics.
 public partial class LaikaMod : BaseUnityPlugin
 {
@@ -28,14 +29,6 @@ public partial class LaikaMod : BaseUnityPlugin
 
     // Prevent nested queue processing when UI refreshes trigger more hooks.
     internal static bool IsProcessingQueue = false;
-
-    // NOTE: Ingredient & Cassette logging is currently inactive, but kept for future item-id discovery logging.
-    // Prevents ingredient IDs from being logged more than once.
-    // Without this, every UI refresh would spam the console repeatedly.
-    internal static bool IngredientIdsLogged = false;
-
-    // Prevents cassette IDs from logging repeatedly.
-    internal static bool CassetteIdsLogged = false;
 
     // Tracks deaths during the current AP session only.
     internal static int LocalDeathsThisSession = 0;
@@ -90,6 +83,9 @@ public partial class LaikaMod : BaseUnityPlugin
 
     internal static BepInEx.Configuration.ConfigEntry<bool> MapVisibilityDiagnostics;
 
+    private static BepInEx.Configuration.ConfigEntry<bool> verboseDiagnostics;
+    internal static bool VerboseDiagnostics => verboseDiagnostics != null && verboseDiagnostics.Value;
+
     // ===== Startup =====
     private void Awake()
     {
@@ -98,10 +94,12 @@ public partial class LaikaMod : BaseUnityPlugin
         Log = Logger;
         MapVisibilityDiagnostics = Config.Bind("Diagnostics", "MapVisibilityLogging", false,
             "Log routine AP map visibility decisions. Enable only when investigating map issues; warnings remain enabled.");
+        verboseDiagnostics = Config.Bind("Diagnostics", "VerboseLogging", false,
+            "Include detailed inventory, queue, patch and network activity in LogOutput.log. Leave off for normal play.");
         LogInfo("AP BUILD: Version=" + GetLaikaAPVersionString() +
             "; ModuleId=" + typeof(LaikaMod).Module.ModuleVersionId.ToString("D") +
-            "; Diagnostics=elapsed-time-v1; clock=elapsed since mod startup.");
-        LogInfo("AP LIFECYCLE: Awake() entered.");
+            "; Diagnostics=3; verbose=" + VerboseDiagnostics + "; clock=elapsed since mod startup.");
+        LogInfo("Support: press Ctrl + Shift + F7 during a problem, then copy BepInEx/LogOutput.log before restarting. Include what happened and the time. Review player names and chat before sharing.");
         EnsureCoroutineRunner();
 
         ActiveSaveSlotIndex = 0;
@@ -132,20 +130,166 @@ public partial class LaikaMod : BaseUnityPlugin
             EnqueueDevelopmentStressTestItems();
         }
 
-        Harmony harmony = new Harmony("com.seras.laikaap");
-        harmony.PatchAll();
-        Log.LogInfo("Harmony patches applied.");
+        InstallHooks(new Harmony("com.seras.laikaap"), true);
+    }
 
-        foreach (var method in harmony.GetPatchedMethods())
+    // Keep save selection and F1 available. Gameplay patches have a separate
+    // Harmony owner so unloading a slot cannot unpatch the menu or another mod.
+    [AttributeUsage(AttributeTargets.Class)]
+    private sealed class TitleHookAttribute : Attribute { }
+
+    private static Harmony gameplayHooks;
+    private static void InstallHooks(Harmony owner, bool title)
+    {
+        foreach (var type in typeof(LaikaMod).Assembly.GetTypes())
         {
-            LogInfo("PATCHED: " + method.DeclaringType.FullName + "." + method.Name);
+            if (!type.IsDefined(typeof(HarmonyPatch), false) ||
+                type.IsDefined(typeof(TitleHookAttribute), false) != title) continue;
+            owner.CreateClassProcessor(type).Patch();
         }
+        int count = 0;
+        foreach (var method in owner.GetPatchedMethods()) count++;
+        LogInfo($"Installed {count} {(title ? "menu" : "gameplay")} hooks.");
+    }
+
+    private static void StartGameplayHooks()
+    {
+        if (gameplayHooks != null || SessionState?.APEnabled != true) return;
+        EnsureCoroutineRunner();
+        gameplayHooks = new Harmony("com.seras.laikaap.gameplay");
+        try { InstallHooks(gameplayHooks, false); }
+        catch
+        {
+            StopGameplayHooks("gameplay patch failure");
+            throw;
+        }
+    }
+
+    private static void StopGameplayHooks(string reason)
+    {
+        SuspendAPItemDelivery(reason);
+        navigationMap = null;
+        if (gameplayHooks != null)
+        {
+            gameplayHooks.UnpatchSelf();
+            gameplayHooks = null;
+        }
+        if (CoroutineRunner != null) CoroutineRunner.StopAllCoroutines();
+        PendingItemQueue.Clear();
+        IsProcessingQueue = false;
+        ClearAPPresentationState(reason);
+        OverlayLines.Clear();
+        ShowRecentLogOverlay = false;
+        ClearPendingIncomingDeathLinks(reason);
+        ResetQuestRecoveryConnection();
+        WaitingToRemoveHeartglazeFlowerAfterQuestUpdate = false;
+        HeartglazeFlowerCleanupDone = false;
+        HasAppliedLiveSlotData = false;
+        WorldOptions = new APWorldOptions();
+        RefreshDevOverlay();
+    }
+
+    internal static int NewSupportShortcuts(int down, ref int held)
+    {
+        int pressed = down & ~held;
+        held = down;
+        return pressed;
     }
 
     internal sealed class LaikaCoroutineRunner : MonoBehaviour
     {
+        private bool recoveryRunnerLogged;
+        private int heldShortcuts;
+
+        // The weapon HUD can disappear during the interaction I'm trying to diagnose.
+        // I read these here and use the same Windows fallback as the title screen.
+        private string feedback;
+        private float feedbackUntil;
+        private void OnGUI()
+        {
+            if (gameplayHooks != null && Time.unscaledTime < feedbackUntil && !string.IsNullOrEmpty(feedback))
+            {
+                GUI.depth = -1000;
+                float width = Mathf.Min(UnityEngine.Screen.width - 16, 460);
+                GUI.Box(new Rect((UnityEngine.Screen.width - width) * 0.5f, 12, width, 32), feedback);
+            }
+        }
+
+        private void Confirm(string message)
+        {
+            feedback = message;
+            feedbackUntil = Time.unscaledTime + 4f;
+            AnnounceAPInfo("[AP] " + message);
+        }
+
+        // Laika disables UnityEngine.Input. Poll the game's Input System independently
+        // of the active control scheme, with a raw fallback on Windows.
+        private void PollSupportShortcuts()
+        {
+            if (!Application.isFocused || IsAPSettingsInputFocused())
+            {
+                heldShortcuts = 0;
+                return;
+            }
+            int down = 0;
+            var keyboard = Keyboard.current;
+            if ((keyboard?.ctrlKey.isPressed == true || WindowsKeyDown(0x11)) &&
+                (keyboard?.shiftKey.isPressed == true || WindowsKeyDown(0x10)))
+            {
+                for (int i = 0; i < 4; ++i)
+                {
+                    var key = keyboard?[(Key)((int)Key.F7 + i)];
+                    if (key?.isPressed == true || key?.wasPressedThisFrame == true || WindowsKeyDown(0x76 + i))
+                        down |= 1 << i;
+                }
+            }
+
+            int pressed = NewSupportShortcuts(down, ref heldShortcuts);
+            if (pressed == 0) return;
+            LogInfo($"Support shortcut detected in {UnityEngine.SceneManagement.SceneManager.GetActiveScene().name}, mask={pressed}.");
+            if ((pressed & 1) != 0)
+                Confirm(WriteSupportSnapshot() ? "F7 - Support snapshot saved to LogOutput.log." : "F7 - No snapshot saved. Check the log.");
+            if ((pressed & 2) != 0)
+                Confirm(RecoverCurrentSaveRageCheck() ? "F8 - Rage and Sorrow checked. See Recent AP Activity." :
+                    "F8 - Load a matching AP save with Rage and Sorrow complete.");
+            if ((pressed & 4) != 0) DumpNativeChapterAudit();
+            if ((pressed & 8) != 0 && SessionState?.APEnabled == true) RecoverRenatoPurchases();
+        }
+
         private void Update()
         {
+            // The loader's plugin component may no longer tick after boot.
+            // This runner is recreated for F1 and each enabled gameplay slot.
+            var client = ArchipelagoClientManager.Instance;
+            if (client != null && (client.IsConnecting || client.IsConnected))
+                client.PollConnection();
+
+            // Recovery must not depend on WeaponsOverlay initialization.
+            if (TitleScreenSavePickerOpen || ShowAPSettingsPopup)
+            {
+                try { PollTitleScreenAPHotkey(); }
+                catch (Exception ex) { LogWarningOccasionally("title-input", "Title shortcut unavailable. " + ex.Message); }
+            }
+            if (gameplayHooks == null || SessionState?.APEnabled != true)
+            {
+                heldShortcuts = 0;
+                feedback = null;
+                return;
+            }
+            if (!recoveryRunnerLogged)
+            {
+                recoveryRunnerLogged = true;
+                LaikaMod.LogInfo("AP CHECK RECOVERY: persistent runner active.");
+            }
+            LaikaMod.PollQuestCheckRecovery();
+            try { PollReceivedItems(); }
+            catch (Exception ex) { LogWarningOccasionally("item-runner", "AP item delivery paused: " + ex); }
+            try
+            {
+                PollSupportShortcuts();
+            }
+            catch (Exception ex) { LogWarningOccasionally("support-input", "AP shortcut unavailable: " + ex.Message); }
+
             // Incoming DeathLinks are queued by Archipelago's network callback.
             // Process them here so the actual vanilla death is always evaluated
             // on Unity's main thread, independently of title-screen/item-pump logic.
@@ -231,7 +375,8 @@ public partial class LaikaMod : BaseUnityPlugin
             TitleAPPanelCanvasObject.SetActive(true);
 
         int slotIndex = Mathf.Clamp(TitleScreenHighlightedSlotIndex, 0, 2);
-        APSaveState state = PeekSessionStateForSlot(slotIndex);
+        APSaveState state = ShowAPSettingsPopup && SessionState?.SaveSlotIndex == slotIndex
+            ? SessionState : PeekSessionStateForSlot(slotIndex);
 
         //LogInfo("AP TITLE PANEL: updating slot " + slotIndex);
 
@@ -264,7 +409,7 @@ public partial class LaikaMod : BaseUnityPlugin
         bool ready =
             state.APEnabled &&
             !string.IsNullOrWhiteSpace(connection.Host) &&
-            connection.Port > 0 &&
+            connection.Port > 0 && connection.Port <= 65535 &&
             !string.IsNullOrWhiteSpace(connection.SlotName);
 
         string statusText = BuildSaveSlotAPSummaryShort(slotIndex);
@@ -512,7 +657,13 @@ public partial class LaikaMod : BaseUnityPlugin
 
     internal static void OpenTitleScreenAPSettingsForHighlightedSlot()
     {
+        // The boot scene can destroy the original runner. The title view is
+        // disabled while F1 is open, so keep Escape and deferred login alive.
+        EnsureCoroutineRunner();
         int slotIndex = Mathf.Clamp(TitleScreenHighlightedSlotIndex, 0, 2);
+        var client = ArchipelagoClientManager.Instance;
+        if (slotIndex != ActiveSaveSlotIndex && client != null && (client.IsConnected || client.IsConnecting))
+            client.Disconnect("Switching save slot settings");
 
         ActiveSaveSlotIndex = slotIndex;
         LoadSessionStateForSlot(slotIndex);
@@ -537,6 +688,21 @@ public partial class LaikaMod : BaseUnityPlugin
         RefreshVisibleSaveSlotAPLabels();
 
         LogInfo("AP TITLE: AP settings panel opened for slot " + slotIndex);
+    }
+
+    private static void CloseAPSettingsPanel()
+    {
+        ShowAPSettingsPopup = false;
+        APSettingsTextInputActive = false;
+        SetTitleScreenInputLocked(false);
+        SetTitleScreenNavigationBlocked(false);
+        SetTitleScreenSelectablesLocked(false);
+        SetTitleScreenUINavigationLocked(false);
+
+        if (APSettingsPanelObject != null)
+            APSettingsPanelObject.SetActive(false);
+
+        LogInfo("AP TITLE: AP settings window closed.");
     }
 
     internal static void EnsureAPSettingsPanelExists()
@@ -564,11 +730,11 @@ public partial class LaikaMod : BaseUnityPlugin
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(60f, -60f);
-        panelRect.sizeDelta = new Vector2(640f, 860f);
+        panelRect.sizeDelta = new Vector2(640f, SessionState.Options.DeathAmnestyEnabled ? 990f : 896f);
 
         Image panelImage = APSettingsPanelObject.AddComponent<Image>();
         APSettingsPanelObject.AddComponent<CanvasGroup>();
-        panelImage.color = new Color(0f, 0f, 0f, 0.84f);
+        panelImage.color = new Color(0.12f, 0.085f, 0.08f, 1f);
 
         GameObject titleObject = new GameObject("LaikaAPSettingsPanelTitle");
         titleObject.transform.SetParent(APSettingsPanelObject.transform, false);
@@ -603,20 +769,7 @@ public partial class LaikaMod : BaseUnityPlugin
         closeImage.color = new Color(0f, 0f, 0f, 0.01f);
 
         Button closeButton = closeObject.AddComponent<Button>();
-        closeButton.onClick.AddListener(() =>
-        {
-            ShowAPSettingsPopup = false;
-            APSettingsTextInputActive = false;
-            SetTitleScreenInputLocked(false);
-            SetTitleScreenNavigationBlocked(false);
-            SetTitleScreenSelectablesLocked(false);
-            SetTitleScreenUINavigationLocked(false);
-
-            if (APSettingsPanelObject != null)
-                APSettingsPanelObject.SetActive(false);
-
-            LogInfo("AP TITLE: AP settings window closed.");
-        });
+        closeButton.onClick.AddListener(CloseAPSettingsPanel);
 
         GameObject closeTextObject = new GameObject("LaikaAPSettingsCloseText");
         closeTextObject.transform.SetParent(closeObject.transform, false);
@@ -644,7 +797,7 @@ public partial class LaikaMod : BaseUnityPlugin
         contentRect.anchorMax = new Vector2(1f, 1f);
         contentRect.pivot = new Vector2(0.5f, 1f);
         contentRect.anchoredPosition = new Vector2(0f, -95f);
-        contentRect.sizeDelta = new Vector2(-50f, 660f);
+        contentRect.sizeDelta = new Vector2(-50f, panelRect.sizeDelta.y - 110f);
 
         VerticalLayoutGroup layout = contentObject.AddComponent<VerticalLayoutGroup>();
         layout.childAlignment = TextAnchor.UpperLeft;
@@ -659,20 +812,8 @@ public partial class LaikaMod : BaseUnityPlugin
             () => SessionState.APEnabled,
             value =>
             {
-                bool wasEnabled = SessionState.APEnabled;
-
-                SessionState.APEnabled = value;
-                SaveSessionStateForSlot(ActiveSaveSlotIndex);
-
-                if (wasEnabled && !value &&
-                    ArchipelagoClientManager.Instance != null &&
-                    (ArchipelagoClientManager.Instance.IsConnected ||
-                     ArchipelagoClientManager.Instance.IsConnecting))
-                {
-                    ArchipelagoClientManager.Instance.Disconnect("AP disabled for active save slot");
-                    AnnounceAPActivity("[AP] Disconnected because Archipelago was disabled for this save slot.");
-                }
-
+                SetSlotEnabled(value);
+                SetConnectionFeedback();
                 UpdateTitleScreenAPPanel();
                 RefreshVisibleSaveSlotAPLabels();
                 RefreshDevOverlay();
@@ -688,21 +829,8 @@ public partial class LaikaMod : BaseUnityPlugin
 
         AddAPInput(contentObject.transform, "Port", SessionState.Connection.Port > 0 ? SessionState.Connection.Port.ToString() : "", value =>
         {
-            value = value.Trim();
-
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                SessionState.Connection.Port = 0;
-            }
-            else if (int.TryParse(value, out int parsedPort))
-            {
-                SessionState.Connection.Port = parsedPort;
-            }
-            else
-            {
-                SessionState.Connection.Port = 0;
-            }
-
+            SessionState.Connection.Port = int.TryParse(value.Trim(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int port) ? port : 0;
             SaveSessionStateForSlot(ActiveSaveSlotIndex);
             UpdateTitleScreenAPPanel();
             RefreshVisibleSaveSlotAPLabels();
@@ -724,6 +852,7 @@ public partial class LaikaMod : BaseUnityPlugin
             RefreshVisibleSaveSlotAPLabels();
         });
 
+        AddTravelSetting(contentObject.transform);
         AddAPToggleButton(contentObject.transform, "DeathLink",
             () => SessionState.Options.DeathLinkEnabled,
             value =>
@@ -806,7 +935,10 @@ public partial class LaikaMod : BaseUnityPlugin
             CommitAPSettingsOptionsToRuntime("AP settings Connect button");
 
             AnnounceAPActivity("[AP] Connection requested from title screen.");
-            QueueTitleScreenConnectAfterPointerRelease();
+            APSettingsTextInputActive = false;
+            if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+            ConnectActiveSlotIfConfigured();
+            RefreshTitleConnection();
         });
 
         AddAPActionButton(contentObject.transform, "Disconnect", () =>
@@ -820,6 +952,8 @@ public partial class LaikaMod : BaseUnityPlugin
             UpdateTitleScreenAPPanel();
             RefreshVisibleSaveSlotAPLabels();
         });
+
+        AddConnectionFeedback(contentObject.transform);
     }
 
     private static TextMeshProUGUI AddAPLabel(Transform parent, string text)
@@ -845,7 +979,8 @@ public partial class LaikaMod : BaseUnityPlugin
     {
         AddAPLabel(parent, labelText);
 
-        GameObject inputObj = new GameObject("APSettingsInput");
+        bool connectionInput = labelText != "Death Amnesty Count";
+        GameObject inputObj = new GameObject(connectionInput ? "APConnectionInput" : "APSettingsInput");
         inputObj.transform.SetParent(parent, false);
 
         Image image = inputObj.AddComponent<Image>();
@@ -864,6 +999,12 @@ public partial class LaikaMod : BaseUnityPlugin
 
         input.lineType = TMP_InputField.LineType.SingleLine;
         input.richText = false;
+        if (labelText == "Password") input.contentType = TMP_InputField.ContentType.Password;
+        if (labelText == "Death Amnesty Count")
+        {
+            input.characterValidation = TMP_InputField.CharacterValidation.Digit;
+            input.characterLimit = 2;
+        }
 
         RectTransform rect = inputObj.GetComponent<RectTransform>();
         rect.sizeDelta = new Vector2(500f, 42f);
@@ -885,7 +1026,13 @@ public partial class LaikaMod : BaseUnityPlugin
 
         input.textComponent = text;
         input.text = value ?? "";
-        input.onValueChanged.AddListener(v => onChanged(v));
+        // Keep an invalid port visible so a paste cannot silently truncate to
+        // another room's port. Validation happens when Connect is pressed.
+        input.onValueChanged.AddListener(v =>
+        {
+            if (connectionInput && feedbackMessage != null) SetConnectionFeedback();
+            onChanged(v);
+        });
 
         input.onSelect.AddListener(_ =>
         {
@@ -914,7 +1061,25 @@ public partial class LaikaMod : BaseUnityPlugin
         return input;
     }
 
-    private static void AddAPToggleButton(Transform parent, string label, Func<bool> getValue, Action<bool> setValue)
+    private static void AddTravelSetting(Transform parent)
+    {
+        var options = SessionState.Options;
+        AddAPToggleButton(parent, "Teleport Anywhere", () => options.TeleportAnywhere, value =>
+        {
+            // Cycle YAML -> opposite -> explicit seed value -> YAML.
+            if (!options.TeleportAnywhereLocalOverrideEnabled)
+                options.TeleportAnywhereLocalOverrideEnabled = true;
+            else if (options.TeleportAnywhere == options.TeleportAnywhereSeed)
+            {
+                options.TeleportAnywhereLocalOverrideEnabled = false;
+                value = options.TeleportAnywhereSeed;
+            }
+            WorldOptions.TeleportAnywhere = options.TeleportAnywhere = value;
+            SaveSessionStateForSlot(ActiveSaveSlotIndex);
+        }, () => options.TeleportAnywhereLocalOverrideEnabled ? " (local)" : " (YAML)");
+    }
+
+    private static void AddAPToggleButton(Transform parent, string label, Func<bool> getValue, Action<bool> setValue, Func<string> suffix = null)
     {
         GameObject obj = new GameObject("APSettingsToggle_" + label);
         obj.transform.SetParent(parent, false);
@@ -946,7 +1111,8 @@ public partial class LaikaMod : BaseUnityPlugin
 
         Action refresh = () =>
         {
-            text.text = label + ": " + (getValue() ? "ON" : "OFF");
+            text.text = label + ": " + (getValue() ? "ON" : "OFF") + suffix?.Invoke();
+            text.color = getValue() ? new Color(0.55f, 0.95f, 0.81f) : new Color(0.96f, 0.86f, 0.73f);
         };
 
         button.onClick.AddListener(() =>
@@ -959,73 +1125,6 @@ public partial class LaikaMod : BaseUnityPlugin
         });
 
         refresh();
-    }
-
-    // The AP login call is synchronous and can briefly stall Unity while the
-    // server/world data is loading. Starting that work directly from a Button
-    // onClick callback can leave Unity's pointer event half-finished if the stall
-    // lasts long enough, which makes the AP panel stop receiving later clicks.
-    // Defer the actual login until the end of the current frame so Unity can finish
-    // releasing the Connect button first. The connection behavior itself is unchanged.
-    private static bool TitleScreenConnectQueued = false;
-
-    private static void QueueTitleScreenConnectAfterPointerRelease()
-    {
-        if (TitleScreenConnectQueued)
-        {
-            LogInfo("AP TITLE: Connect already queued; ignoring duplicate title-screen click.");
-            return;
-        }
-
-        EnsureCoroutineRunner();
-
-        if (CoroutineRunner == null)
-        {
-            LogWarning("AP TITLE: coroutine runner unavailable; falling back to immediate title-screen connect.");
-            ConnectActiveSlotIfConfigured();
-            UpdateTitleScreenAPPanel();
-            RefreshVisibleSaveSlotAPLabels();
-            RefreshDevOverlay();
-            return;
-        }
-
-        // A text field may have just lost focus because Connect was clicked. Make
-        // sure our own text-input guard is clear before the network stall begins.
-        APSettingsTextInputActive = false;
-
-        if (EventSystem.current != null)
-            EventSystem.current.SetSelectedGameObject(null);
-
-        TitleScreenConnectQueued = true;
-        LogInfo("AP TITLE: Connect click accepted; deferring AP login until pointer release completes.");
-        CoroutineRunner.StartCoroutine(DeferredTitleScreenConnectCoroutine());
-    }
-
-    private static System.Collections.IEnumerator DeferredTitleScreenConnectCoroutine()
-    {
-        // Let the current Unity UI event fully complete, including Button pointer-up
-        // cleanup, before TryConnectAndLogin is allowed to block the main thread.
-        yield return new WaitForEndOfFrame();
-
-        try
-        {
-            ConnectActiveSlotIfConfigured();
-        }
-        finally
-        {
-            TitleScreenConnectQueued = false;
-        }
-
-        // The panel intentionally remains open after Connect. Refresh it only after
-        // the synchronous login returns so the X and other controls stay usable.
-        if (ShowAPSettingsPopup && APSettingsPanelObject != null)
-            APSettingsPanelObject.SetActive(true);
-
-        UpdateTitleScreenAPPanel();
-        RefreshVisibleSaveSlotAPLabels();
-        RefreshDevOverlay();
-
-        LogInfo("AP TITLE: deferred title-screen AP connect finished; AP settings panel remains interactive.");
     }
 
     private static void AddAPActionButton(Transform parent, string label, Action onClick)
@@ -1072,6 +1171,20 @@ public partial class LaikaMod : BaseUnityPlugin
         SetTitleScreenUINavigationLocked(blocked);
     }
 
+    private static void SetSlotEnabled(bool value)
+    {
+        if (SessionState.APEnabled == value) return;
+        SessionState.APEnabled = value;
+        if (!value)
+        {
+            StopGameplayHooks("AP disabled for active save slot");
+            var client = ArchipelagoClientManager.Instance;
+            if (client != null && (client.IsConnected || client.IsConnecting))
+                client.Disconnect("AP disabled for active save slot");
+        }
+        SaveSessionStateForSlot(ActiveSaveSlotIndex);
+    }
+
     private static void DrawTitleScreenAPSettingsWindow(int windowId)
     {
         int slotIndex = Mathf.Clamp(ActiveSaveSlotIndex, 0, 2);
@@ -1088,7 +1201,7 @@ public partial class LaikaMod : BaseUnityPlugin
         GUILayout.Label("Save Slot " + (slotIndex + 1));
         GUILayout.Space(10);
 
-        SessionState.APEnabled = GUILayout.Toggle(SessionState.APEnabled, "Enable Archipelago");
+        SetSlotEnabled(GUILayout.Toggle(SessionState.APEnabled, "Enable Archipelago"));
 
         GUILayout.Space(8);
 
@@ -1188,7 +1301,7 @@ public partial class LaikaMod : BaseUnityPlugin
 
     internal static void SetTitleScreenInputLocked(bool locked)
     {
-        if (!locked && LockedTitleScreenView == null)
+        if (locked == (LockedTitleScreenView != null))
             return;
 
         try
@@ -1231,6 +1344,7 @@ public partial class LaikaMod : BaseUnityPlugin
 
     internal static void SetTitleScreenSelectablesLocked(bool locked)
     {
+        if (locked == (LockedTitleSelectables.Count != 0)) return;
         try
         {
             if (locked)
@@ -1306,10 +1420,18 @@ public partial class LaikaMod : BaseUnityPlugin
 
     internal static void PollTitleScreenAPHotkey()
     {
-        if (!TitleScreenSavePickerOpen || ShowAPSettingsPopup)
+        if ((!TitleScreenSavePickerOpen && !ShowAPSettingsPopup) ||
+            !Application.isFocused || lastTitleInputFrame == Time.frameCount) return;
+        lastTitleInputFrame = Time.frameCount;
+        if (ShowAPSettingsPopup)
+        {
+            var escape = Keyboard.current?.escapeKey;
+            if (escape?.isPressed == true || escape?.wasPressedThisFrame == true || GetF1PressedRaw())
+                CloseAPSettingsPanel();
             return;
+        }
 
-        if (GetF1PressedRaw() || Input.GetKeyDown(KeyCode.F1))
+        if (GetF1PressedRaw())
         {
             LogInfo("AP TITLE: F1 opened AP settings panel.");
             OpenTitleScreenAPSettingsForHighlightedSlot();
@@ -1330,14 +1452,21 @@ public partial class LaikaMod : BaseUnityPlugin
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    private static bool WindowsKeyDown(int key)
+    {
+        return Application.platform == RuntimePlatform.WindowsPlayer && (GetAsyncKeyState(key) & 0x8000) != 0;
+    }
+
     private const int VK_F1 = 0x70;
+    private static int lastTitleInputFrame = -1;
     private static bool LastF1Down = false;
 
     private static RectTransform TitleAPSafeRoot;
 
     private static bool GetF1PressedRaw()
     {
-        bool isDown = (GetAsyncKeyState(VK_F1) & 0x8000) != 0;
+        var key = Keyboard.current?.f1Key;
+        bool isDown = key?.isPressed == true || key?.wasPressedThisFrame == true || WindowsKeyDown(VK_F1);
         bool pressed = isDown && !LastF1Down;
 
         LastF1Down = isDown;
@@ -1625,8 +1754,8 @@ public partial class LaikaMod : BaseUnityPlugin
 
     private void Update()
     {
+        if (gameplayHooks == null && !IsActuallyOnTitleScreen()) return;
         PollTitleScreenAPHotkey();
-
         UpdateTitleAPSafeRootForResolutionChange();
         UpdateDevOverlaySafeRootForResolutionChange();
         RefreshDevOverlay();
@@ -1689,13 +1818,7 @@ public partial class LaikaMod : BaseUnityPlugin
             HideTitleScreenAPPanel();
         }
 
-        if (shouldLockTitleScreen)
-        {
-            Input.ResetInputAxes();
-        }
 
-        // Delivery is owned by the persistent DevOverlayController polling
-        // coroutine, not this plugin Update (which did not tick in the reported run).
     }
 
     internal static System.Collections.IEnumerator SkipRageCreditsToCampCoroutine(CreditsDirector creditsDirector)
@@ -1774,14 +1897,10 @@ public partial class LaikaMod : BaseUnityPlugin
             if (currentGoal == null)
                 return false;
 
-            // Commented out due to excessive log spam. Useful for checking
-            // Whenever Heartglaze breaks our vanilla failsafe switch.
-            //LogInfo(
-            //    $"Heartglaze quest state check: questId={quest.QuestId}, currentGoal={currentGoal.GoalId}, description={currentGoal.Description}"
-            //);
-
-            return currentGoal.GoalId == "GiveFlowerToPuppy" ||
-                   currentGoal.Description.ToLowerInvariant().Contains("give the flower");
+            // The shipping quest calls this GiveToPuppy in every language.
+            return currentGoal.GoalId == "GiveToPuppy" ||
+                   currentGoal.GoalId == "GiveFlowerToPuppy" ||
+                   CompletedFlag("Q_D_S_Flower_FindFlower");
         }
         catch (Exception ex)
         {
@@ -1803,13 +1922,27 @@ public partial class LaikaMod : BaseUnityPlugin
             WorldOptions.WeaponMode = SessionState.Options.WeaponMode;
             WorldOptions.SkipJakobTransition = SessionState.Options.SkipJakobTransition;
             WorldOptions.SkipOrellaTransition = SessionState.Options.SkipOrellaTransition;
+            WorldOptions.ZootZoeyLegacy = SessionState.Options.ZootZoeyLegacy;
+            WorldOptions.RecipeChecks = SessionState.Options.RecipeChecks;
+            WorldOptions.RecipeBuffs = SessionState.Options.RecipeBuffs;
+            WorldOptions.RandomizeCookingBuffs = SessionState.Options.RandomizeCookingBuffs;
+            WorldOptions.RecipeGoalAmount = Mathf.Clamp(SessionState.Options.RecipeGoalAmount, 1, RecipeCount);
+            WorldOptions.TeleportShrineChecks = SessionState.Options.TeleportShrineChecks;
+            WorldOptions.WeaponOwnedUpgrades = SessionState.Options.WeaponOwnedUpgrades;
+            WorldOptions.FirstWeapon = SessionState.Options.FirstWeapon;
+            WorldOptions.MapChecks = SessionState.Options.MapChecks;
+            WorldOptions.CassetteChecks = SessionState.Options.CassetteChecks;
+            WorldOptions.MapItems = SessionState.Options.MapItems;
+            WorldOptions.CassetteItems = SessionState.Options.CassetteItems;
+            WorldOptions.TeleportAnywhereSeed = SessionState.Options.TeleportAnywhereSeed;
+            WorldOptions.TeleportAnywhere = SessionState.Options.TeleportAnywhere;
             WorldOptions.SkipRoyBoat = SessionState.Options.SkipRoyBoat;
             WorldOptions.AutomaticPurchaseHints =
                 SessionState.Options.AutomaticPurchaseHints;
             WorldOptions.GoalCategories = SessionState.Options.GoalCategories != null
                 ? new List<string>(SessionState.Options.GoalCategories)
                 : new List<string> { "bosses" };
-            WorldOptions.GoalAmount = Mathf.Clamp(SessionState.Options.GoalAmount, 1, 3);
+            WorldOptions.GoalAmount = Mathf.Clamp(SessionState.Options.GoalAmount, 1, 4);
             WorldOptions.BossGoals = SessionState.Options.BossGoals != null
                 ? new List<string>(SessionState.Options.BossGoals)
                 : new List<string> { "Two-Beak God" };
@@ -1910,8 +2043,6 @@ public partial class LaikaMod : BaseUnityPlugin
     internal static TMPro.TextMeshProUGUI TitleAPButtonText;
     internal static Button TitleAPButton;
 
-    internal static bool DraggingAPPanel = false;
-    internal static Vector2 APPanelDragOffset;
 
     internal static bool APSettingsTextInputActive = false;
     internal static bool SavedSendNavigationEvents = true;

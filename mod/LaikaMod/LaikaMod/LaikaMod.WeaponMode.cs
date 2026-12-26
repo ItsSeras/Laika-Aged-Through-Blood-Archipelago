@@ -1,4 +1,5 @@
-﻿using Laika.Inventory;
+﻿using HarmonyLib;
+using Laika.Inventory;
 using Laika.Persistence;
 using System;
 using System.Collections.Generic;
@@ -59,18 +60,65 @@ public partial class LaikaMod
              (apItemId >= 1160L && apItemId <= 1163L));
     }
 
-    // The Pistol is a vanilla safety item rather than an AP-randomized weapon.
-    //
-    // IMPORTANT:
-    // Adding the first weapon causes vanilla to set G_GUN_RECEIVED.
-    // The opening/tutorial area uses that flag to change Jakob, activate the alarm,
-    // and swap its enemy groups.
-    //
-    // This Pistol fallback must not activate G_GUN_RECEIVED itself.
-    // A different AP-granted weapon can already have activated the flag.
-    // Once it is completed, repair a missing Pistol without advancing it again.
+    internal static string StarterWeaponId(string name)
+    {
+        switch (name)
+        {
+            case "Pistol (Weapon)": return "I_W_PISTOL";
+            case "Sniper Rifle (Weapon)": return "I_W_SNIPER";
+            case "Machine Gun (Weapon)": return "I_W_UZI";
+            default: return "";
+        }
+    }
+
+    private static bool ShuffleStarter => SessionState?.APEnabled == true &&
+        !string.IsNullOrEmpty(WorldOptions?.FirstWeapon);
+
+    private static void CheckFirstWeapon(string source)
+    {
+        APLocationDefinition check;
+        if (ShuffleStarter && TryGetLocationDefinition("AP_FIRST_WEAPON", out check) && !AlreadyEarned(check))
+            TrySendLocationCheck(check, source, false);
+    }
+
+    // Only the scripted handoff may substitute the gun. Let vanilla set the alarm,
+    // update the camera and equip the bike, then put the prefab reference back.
+    [HarmonyPatch(typeof(D_0_Dying_Functions), "EquipWeapon")]
+    private static class JakobWeaponHandoff
+    {
+        static void Prefix(ref ItemDataWeapon ___basicPistol, out ItemDataWeapon __state)
+        {
+            __state = null;
+            if (!ShuffleStarter || IsGrantingAPItem || ___basicPistol == null) return;
+            var replacement = Singleton<ItemDataLoader>.Instance.FindWeapon(WorldOptions.FirstWeapon);
+            if (replacement == null)
+            {
+                LogWarning("Jakob could not find the rolled weapon. Keeping the tutorial pistol for safety.");
+                return;
+            }
+            __state = ___basicPistol;
+            ___basicPistol = replacement;
+        }
+
+        static Exception Finalizer(ref ItemDataWeapon ___basicPistol, ItemDataWeapon __state, Exception __exception)
+        {
+            if (__state != null)
+            {
+                ___basicPistol = __state;
+                if (__exception == null && CompletedFlag("G_GUN_RECEIVED"))
+                {
+                    CheckFirstWeapon("Jakob handoff");
+                    RequestReceivedItemPump("tutorial weapon equipped");
+                }
+            }
+            return __exception;
+        }
+    }
+
+    // Preserve the vanilla pistol repair in unshuffled rooms only.
     internal static void EnqueueRequiredStartingItems()
     {
+        if (ShuffleStarter) return;
         if (SessionState == null || !SessionState.APEnabled)
             return;
 

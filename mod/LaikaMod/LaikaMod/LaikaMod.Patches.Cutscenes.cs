@@ -210,7 +210,10 @@ public partial class LaikaMod
                 if (string.IsNullOrEmpty(sceneName))
                     return;
 
-                LaikaMod.LogInfo($"AP SCENE LOGGER: loaded sceneName={sceneName}");
+                if (sceneName != "LoadingScreen" || VerboseDiagnostics)
+                    LogInfo($"Scene: {sceneName} | save {ActiveSaveSlotIndex + 1}, " +
+                        $"connected={ArchipelagoClientManager.Instance != null && ArchipelagoClientManager.Instance.IsConnected}, " +
+                        $"received={SessionState.LastProcessedReceivedItemIndex}, queued={PendingItemQueue.Count}.");
 
                 LaikaMod.TryUpdateUniversalTrackerRegionFromScene(
                     scene,

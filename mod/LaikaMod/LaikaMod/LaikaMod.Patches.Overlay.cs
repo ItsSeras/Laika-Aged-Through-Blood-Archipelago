@@ -19,28 +19,12 @@ public partial class LaikaMod
             EnsureAPEquippedBikeSlot(Singleton<WeaponsInventory>.Instance);
         }
 
-        static void Postfix(WeaponsOverlay __instance)
+        static void Postfix()
         {
-            Log.LogInfo("WeaponsOverlay.InitializeWeaponsData postfix triggered.");
-
-            EnsureRuntimeDevOverlay(__instance);
-
-            // Only log ingredient IDs once per launch.
-            if (!IngredientIdsLogged)
-            {
-                IngredientIdsLogged = true;
-                // LogAllIngredientIds();
-            }
-
-            // Only log cassette IDs once per launch.
-            if (!CassetteIdsLogged)
-            {
-                CassetteIdsLogged = true;
-                // LogAllCassetteIds();
-            }
-
-            // Process queued AP-style items once the game UI/inventory systems are ready.
-            LaikaMod.ProcessPendingItemQueue("WeaponsOverlayInitializeQueueProcess");
+            if (SessionState?.APEnabled != true) return;
+            // AddWeapon refreshes the wheel before updating the arm. Finish that operation
+            // before we release queued weapons or an upgrade that arrived before its gun.
+            retryAfterWeaponRefresh = true;
         }
     }
 

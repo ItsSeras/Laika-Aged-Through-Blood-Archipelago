@@ -5,8 +5,7 @@
 # Laika: Aged Through Blood - Archipelago player options
 #
 # Copy this file into your Archipelago Players folder before generating a seed.
-# The values below are safe defaults, but you can change them to match how you
-# want your Laika: Aged Through Blood game to play.
+# I use these defaults for new rooms. Existing seeds keep their generated settings.
 
 # --------------------------------------------------------------------------
 # Archipelago Slot/Player Name
@@ -64,6 +63,48 @@ game: "Laika: Aged Through Blood"
   # Valid values: direct, crafting
   weapon_mode: direct
 
+  # Jakob's tutorial handoff becomes a local check with a ready-to-use
+  # Pistol, Sniper Rifle or Machine Gun, even in crafting mode. Other guns
+  # stay in the pool. Starting items reserve their copies before the roll.
+  randomize_first_weapon: true
+
+  # Checks and reward pools are independent. With checks off, collect these
+  # normally. With only items off, pickups give the original item AND a check.
+  map_checks: true
+  cassette_checks: true
+  map_items: true
+  cassette_items: true
+
+  # false adds Zoot and Zoey purchases as checks. Zoot upgrades and Zoey's
+  # upgrade levels come from AP. In crafting mode the recipe still builds the weapon.
+  # true keeps manual purchases. Weapon levels and bag/slot upgrades
+  # stay in the shops and are removed from the randomized pool.
+  zoot_zoey_legacy: false
+
+  # Each large bone shrine checks once on interaction, independently of travel.
+  teleport_shrine_checks: true
+
+  # Discover each of the 17 dishes once at any campfire. Repeat meals give
+  # no additional checks. Use /explain Recipe: Carajillo in UT for an example.
+  recipe_checks: true
+
+  # Include random timed cooking effects in filler. These never teach recipes.
+  recipe_buffs: true
+
+  # Roll a random buff on every cook, even for dishes you already know.
+  # Ingredients and discoveries stay the same. Set false for normal effects.
+  # This works independently of recipe_checks and recipe_buffs.
+  randomize_cooking_buffs: true
+
+  # Use the regular map to travel to discovered shrines. The candle cost
+  # still applies until Maya's pendant unlocks free travel.
+  # F1 at save select can override this setting for that save slot.
+  teleport_anywhere: true
+
+  # Random filler packs range from 100 to 500 in steps of 100. Set false
+  # for 300 each. Explicit starting packs always give their named amount.
+  randomize_viscera: true
+
   # Start with selected AP items instead of finding those copies in the world.
   # Empty {} means no starting items. To enable, replace that line with entries
   # using the exact quoted item names shown below. Quantities count AP copies.
@@ -82,18 +123,20 @@ game: "Laika: Aged Through Blood"
   # Crafting materials are separate pool items in crafting mode only.
   #
   # All fixed pool items are supported, including quest items, Puppy Gifts,
-  # cassettes, maps, and upgrades. Unique items allow 1 copy; Shotgun upgrades
-  # allow up to 3. Viscera x300 and Ingredient items support multiple copies,
+  # cassettes, maps, and upgrades. With randomized shops, each weapon has 3
+  # upgrades, Progressive Viscera Bag Upgrade has 4 and Progressive Weapon Slot
+  # Upgrade has 2. With all_deaths, the four bag items are left out.
+  # Named viscera packs, ingredients and Random Recipe Buff support multiple copies,
   # limited by the combined number of random filler slots in the seed.
-  # Requested currency/ingredient copies are guaranteed before pool removal.
-  # Replacement filler can still include more currency or ingredients.
+  # Requested filler copies are guaranteed before pool removal.
+  # Replacement filler can still include extra copies.
   #
   # Items count as received by AP immediately. Existing in-game protections
   # still defer Heartglaze Flower and Harpoon Pieces until their safe quest
   # states, and weapon upgrades can wait until their weapon is available.
   start_inventory_from_pool:
     "Viscera x300": 1
-   
+
   # Automatically creates an Archipelago hint when an AP-aware randomized
   # purchase offer is previewed.
   #
@@ -109,12 +152,12 @@ game: "Laika: Aged Through Blood"
   #
   # Valid values: true, false
   automatic_purchase_hints: true
-  
+
   # Shows a live victory checklist underneath the Archipelago connection status.
   #
   # true:
   #   Shows enabled goal categories, how many categories are still required,
-  #   and the remaining bosses, Puppy Gifts, and Wastelander quests.
+  #   and the remaining bosses, Puppy Gifts, Wastelander quests, and recipes.
   #
   # false:
   #   Keeps only the normal Archipelago connection status in the top-left.
@@ -122,7 +165,7 @@ game: "Laika: Aged Through Blood"
   # Valid values: true, false
   show_goal_checklist: true
 
-  
+
   # Controls the existing cinematic skips.
   #
   # Jakob: skips the long road transition following his death.
@@ -147,19 +190,22 @@ game: "Laika: Aged Through Blood"
   #   bosses
   #   puppy_gifts
   #   wastelanders
+  #   recipes
   #
-  # The default enables all three routes. goal_amount below decides how many
-  # of those enabled categories must actually be completed to win.
+  # All four categories are enabled by default. Completing any one wins.
+  # Remove a category below to exclude it from this seed.
   goals:
     - bosses
     - puppy_gifts
     - wastelanders
+    - recipes
 
   # Number of enabled victory categories required to win.
   #
   # 1 = completing any one enabled category wins.
   # 2 = complete any two enabled categories.
-  # 3 = complete all three enabled categories.
+  # 3 = complete any three enabled categories.
+  # 4 = complete all four categories, including recipes.
   #
   # This cannot be higher than the number of entries in goals.
   goal_amount: 1
@@ -177,7 +223,7 @@ game: "Laika: Aged Through Blood"
   # Default keeps the traditional final boss route.
   bosses:
     - Two-Beak God
-    
+
   # Number of the selected bosses above that must be defeated for the Bosses
   # category to count as complete.
   #
@@ -196,19 +242,23 @@ game: "Laika: Aged Through Blood"
   # There are 6 band quests total. Default requires reuniting the whole band.
   wastelander_goal_amount: 6
 
+  # Learn 1 to 17 distinct dishes. Only used when recipes is in goals.
+  # This works even when recipe_checks is false.
+  recipe_goal_amount: 17
+
   # --------------------------------------------------------------------------
   # Death Interactions
   # --------------------------------------------------------------------------
 
   # Controls whether Laika is protected from dropping viscera sacks upon death or not.
   #
-  # off: 
+  # off:
   #   Vanilla behavior.
   #
-  # deathlink_only: 
+  # deathlink_only:
   #   Preserve viscera on incoming DeathLink deaths.
   #
-  # all_deaths: 
+  # all_deaths:
   #   Preserve viscera on every death, even without DeathLink.
   #
   # Valid values: off, deathlink_only, and all_deaths

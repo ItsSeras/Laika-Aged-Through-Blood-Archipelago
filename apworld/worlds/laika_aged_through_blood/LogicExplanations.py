@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .Locations import RECIPE_INGREDIENTS, enabled_location
+from .Rules import SHRINE_REQUIREMENTS, has_flower_check_access, check_available, shop_requirements
+
 from typing import Any, Callable
 
 JSONMessagePart = dict[str, Any]
@@ -10,6 +13,51 @@ Requirement = tuple
 # command readable output for the lambda rules in Rules.py.
 
 LOCATION_TO_REGION = {
+    **dict.fromkeys(RECIPE_INGREDIENTS, "Where Doom Fell"),
+    "Zoot: Viscera Bag Upgrade 1": "Where We Live",
+    "Zoot: Viscera Bag Upgrade 2": "Where We Live",
+    "Zoot: Viscera Bag Upgrade 3": "Where We Live",
+    "Zoot: Viscera Bag Upgrade 4": "Where We Live",
+    "Zoot: Weapon Slot Upgrade 1": "Where We Live",
+    "Zoot: Weapon Slot Upgrade 2": "Where We Live",
+    "Zoey: Pistol Level 2": "Where We Live",
+    "Zoey: Pistol Level 3": "Where We Live",
+    "Zoey: Pistol Level 4": "Where We Live",
+    "Zoey: Craft Shotgun": "Where We Live",
+    "Zoey: Shotgun Level 2": "Where We Live",
+    "Zoey: Shotgun Level 3": "Where We Live",
+    "Zoey: Shotgun Level 4": "Where We Live",
+    "Zoey: Craft Sniper Rifle": "Where We Live",
+    "Zoey: Sniper Rifle Level 2": "Where We Live",
+    "Zoey: Sniper Rifle Level 3": "Where We Live",
+    "Zoey: Sniper Rifle Level 4": "Where We Live",
+    "Zoey: Craft Machine Gun": "Where We Live",
+    "Zoey: Machine Gun Level 2": "Where We Live",
+    "Zoey: Machine Gun Level 3": "Where We Live",
+    "Zoey: Machine Gun Level 4": "Where We Live",
+    "Zoey: Craft Rocket Launcher": "Where We Live",
+    "Zoey: Rocket Launcher Level 2": "Where We Live",
+    "Zoey: Rocket Launcher Level 3": "Where We Live",
+    "Zoey: Rocket Launcher Level 4": "Where We Live",
+    "Zoey: Craft Crossbow": "Where We Live",
+    "Zoey: Crossbow Level 2": "Where We Live",
+    "Zoey: Crossbow Level 3": "Where We Live",
+    "Zoey: Crossbow Level 4": "Where We Live",
+    "Teleport Shrine: Camp": "Where We Live",
+    "First Weapon: Jakob": "Start / Tutorial Area",
+    "Teleport Shrine: Where Birds Lurk": "Where Birds Lurk",
+    "Teleport Shrine: Where Doom Fell": "Where Doom Fell",
+    "Teleport Shrine: Where Iron Caresses the Sky": "Where Iron Caresses the Sky",
+    "Teleport Shrine: Ancestors - Lower": "Where Our Ancestors Rest",
+    "Teleport Shrine: Ancestors - Upper": "Where Our Ancestors Rest",
+    "Teleport Shrine: Mines Entrance": "Where Rock Bleeds",
+    "Teleport Shrine: Mines Laboratory": "Where Rock Bleeds",
+    "Teleport Shrine: Seaport Entrance": "Where Water Glistened",
+    "Teleport Shrine: Lighthouse": "Where Water Glistened",
+    "Teleport Shrine: Big Tree Entrance": "The Big Tree",
+    "Teleport Shrine: Big Tree Library": "The Big Tree",
+    "Teleport Shrine: Big Tree Summit": "The Big Tree",
+    "Teleport Shrine: Floating City": "Floating City",
     "Blueprint: Machine Gun": "Where Our Ancestors Rest",
     "Blueprint: Rocket Launcher": "Where Our Bikes Growl",
     "Blueprint: Shotgun": "Where We Live",
@@ -176,6 +224,37 @@ LOCATION_TO_REGION = {
 }
 
 EXPLANATION_RULES = {
+    "Zoot: Viscera Bag Upgrade 1": [],
+    "Zoot: Viscera Bag Upgrade 2": [],
+    "Zoot: Viscera Bag Upgrade 3": [],
+    "Zoot: Viscera Bag Upgrade 4": [],
+    "Zoot: Weapon Slot Upgrade 1": [],
+    "Zoot: Weapon Slot Upgrade 2": [],
+    "Zoey: Pistol Level 2": [],
+    "Zoey: Pistol Level 3": [],
+    "Zoey: Pistol Level 4": [],
+    "Zoey: Craft Shotgun": [],
+    "Zoey: Shotgun Level 2": [],
+    "Zoey: Shotgun Level 3": [],
+    "Zoey: Shotgun Level 4": [],
+    "Zoey: Craft Sniper Rifle": [],
+    "Zoey: Sniper Rifle Level 2": [],
+    "Zoey: Sniper Rifle Level 3": [],
+    "Zoey: Sniper Rifle Level 4": [],
+    "Zoey: Craft Machine Gun": [],
+    "Zoey: Machine Gun Level 2": [],
+    "Zoey: Machine Gun Level 3": [],
+    "Zoey: Machine Gun Level 4": [],
+    "Zoey: Craft Rocket Launcher": [],
+    "Zoey: Rocket Launcher Level 2": [],
+    "Zoey: Rocket Launcher Level 3": [],
+    "Zoey: Rocket Launcher Level 4": [],
+    "Zoey: Craft Crossbow": [],
+    "Zoey: Crossbow Level 2": [],
+    "Zoey: Crossbow Level 3": [],
+    "Zoey: Crossbow Level 4": [],
+    **SHRINE_REQUIREMENTS,
+    **{name: [] for name in RECIPE_INGREDIENTS},
     "Blueprint: Machine Gun": [("loc", "Quest Complete: Rage and Sorrow")],
     "Blueprint: Rocket Launcher": [
         ("loc", "Quest Complete: Rage and Sorrow"),
@@ -185,7 +264,7 @@ EXPLANATION_RULES = {
     "Blueprint: Sniper": [("war_chapter",), ("shotgun",)],
     "Boss Defeated: A Caterpillar Made of Sadness": [("war_chapter",), ("pit_items",)],
     "Boss Defeated: A Gargantuan Swimcrab": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
@@ -204,7 +283,7 @@ EXPLANATION_RULES = {
     "Cassette Tape: Bloody Sunset": [("loc", "Quest Complete: Rage and Sorrow")],
     "Cassette Tape: Blue Limbo": [("loc", "Quest Complete: Rage and Sorrow")],
     "Cassette Tape: Coming Home": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Cassette Tape: Heartbeat from the Last Century": [("war_chapter",), ("shotgun",)],
@@ -234,12 +313,9 @@ EXPLANATION_RULES = {
         ("shotgun",),
         ("item", "Bike Upgrade: Hook"),
     ],
-    "Cassette Tape: The Last Tear": [
-        ("loc", "Boss Defeated: A Long Lost Woodcrawler"),
-        ("shotgun",),
-    ],
+    "Cassette Tape: The Last Tear": [],  # Parent-region access only.
     "Cassette Tape: The Whisper": [("loc", "Quest Complete: Rage and Sorrow")],
-    "Cassette Tape: Through the Wind": [("loc", "Quest Complete: A Heart for Poochie")],
+    "Cassette Tape: Through the Wind": [("flower_check",)],
     "Cassette Tape: Trust Them": [("loc", "Quest Complete: Diplomacy"),
     ],
     "Cassette Tape: Visions of Red": [("war_chapter",)],
@@ -265,11 +341,11 @@ EXPLANATION_RULES = {
     "Key Item: Brand-New Notebook": [("war_chapter",)],
     "Key Item: Camilla's Special Herbs": [("loc", "Quest Complete: Diplomacy")],
     "Key Item: Carved Whale Tooth": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Key Item: Erhu Strings": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
@@ -280,7 +356,7 @@ EXPLANATION_RULES = {
         ("shotgun",),
     ],
     "Key Item: Fogg's Drumstick": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: Desperately in Need of Music"),
     ],
     "Key Item: Gallon of Gasoline": [("loc", "Quest Complete: Childless")],
@@ -288,12 +364,12 @@ EXPLANATION_RULES = {
     "Key Item: Gutsy Gus's Gushing Gunfights": [("loc", "Quest Complete: Diplomacy")],
     "Key Item: Heartglaze Flower": [("loc", "Boss Defeated: A Long Lost Woodcrawler")],
     "Key Item: Hook Body": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("item", "Bike Upgrade: Hook"),
     ],
     "Key Item: Hook Head": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("item", "Bike Upgrade: Hook"),
     ],
@@ -303,13 +379,13 @@ EXPLANATION_RULES = {
     "Key Item: Large Seed": [("loc", "Quest Complete: Childless")],
     "Key Item: Lhey's Diary": [("loc", "Quest Complete: Childless")],
     "Key Item: Long Rope": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Key Item: Magical Book": [("loc", "Quest Complete: Childless")],
     "Key Item: Maya's Pendant": [("main_count", 3)],
     "Key Item: Moon Blossom": [("loc", "Quest Complete: The Big Tree")],
-    "Key Item: Mountainheart Card": [("loc", "Quest Complete: A Heart for Poochie")],
+    "Key Item: Mountainheart Card": [("flower_check",)],
     "Key Item: Pads": [("loc", "Quest Complete: The Big Tree")],
     "Key Item: Petey's Letter": [("loc", "Quest Complete: Diplomacy")],
     "Key Item: Phalseria Sap": [("loc", "Quest Complete: Radio Silence")],
@@ -359,10 +435,10 @@ EXPLANATION_RULES = {
         ("item", "Bike Upgrade: Hook"),
     ],
     "Map Piece: Where Birds Lurk (Left)": [
-        ("loc", "Quest Complete: A Heart for Poochie")
+        ("flower_check",)
     ],
     "Map Piece: Where Birds Lurk (Right)": [
-        ("loc", "Quest Complete: A Heart for Poochie")
+        ("flower_check",)
     ],
     "Map Piece: Where Doom Fell": [("war_chapter",)],
     "Map Piece: Where Iron Caresses the Sky (Bottom)": [("war_chapter",)],
@@ -384,45 +460,45 @@ EXPLANATION_RULES = {
     "Map Piece: Where Rust Weaves (Left)": [("war_chapter",)],
     "Map Piece: Where Rust Weaves (Right)": [("war_chapter",)],
     "Map Piece: Where Water Glistened (1st Ship)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Map Piece: Where Water Glistened (2nd Ship)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Map Piece: Where Water Glistened (3rd Ship)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Map Piece: Where Water Glistened (4th Ship)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Map Piece: Where Water Glistened (Borders)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Map Piece: Where the Waves Die (Left)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Map Piece: Where the Waves Die (Right)": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Puppy Gift: Dreamcatcher": [("loc", "Quest Complete: Stargazing"),
     ],
     "Puppy Gift: Great-Great-Grandma's Novella": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Puppy Gift: Handheld Console": [("loc", "Quest Complete: Rage and Sorrow")],
-    "Puppy Gift: Tangerine Tree": [("loc", "Quest Complete: A Heart for Poochie")],
+    "Puppy Gift: Tangerine Tree": [("flower_check",)],
     "Puppy Gift: Toy Animal": [
         ("war_chapter",),
         ("shotgun",),
@@ -443,6 +519,7 @@ EXPLANATION_RULES = {
         ("item", "Key Item: Camilla's Special Herbs"),
     ],
     "Quest Complete: A Heart for Poochie": [
+        ("flower_check",),
         ("loc", "Quest Complete: Rage and Sorrow"),
         ("item", "Key Item: Heartglaze Flower"),
     ],
@@ -465,6 +542,7 @@ EXPLANATION_RULES = {
         ("item", "Key Item: Vitamin-Coated Bones"),
     ],
     "Quest Complete: Childless": [
+        ("loc", "Quest Complete: A Heart for Poochie"),
         ("loc", "Quest Complete: Diplomacy"),
         ("loc", "Quest Complete: Radio Silence"),
         ("loc", "Quest Complete: The Big Tree"),
@@ -477,7 +555,7 @@ EXPLANATION_RULES = {
     "Quest Complete: Closure": [("loc", "Quest Complete: Childless")],
     "Quest Complete: Death on Demand": [("loc", "Quest Complete: Childless")],
     "Quest Complete: Desperately in Need of Music": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("item", "Key Item: Guitar Strings"),
     ],
     "Quest Complete: Diplomacy": [
@@ -528,7 +606,7 @@ EXPLANATION_RULES = {
         ("shotgun",),
     ],
     "Quest Complete: Oooo Ooo Oo O Ooo": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: Desperately in Need of Music"),
         ("item", "Bike Upgrade: Dash"),
         ("item", "Key Item: Ultra Fast Cough Syrup"),
@@ -560,13 +638,13 @@ EXPLANATION_RULES = {
         ("item", "Bike Upgrade: Hook"),
     ],
     "Quest Complete: The Bonehead's Hook": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("item", "Bike Upgrade: Hook"),
     ],
     "Quest Complete: The Last Erhu": [
         ("loc", "Quest Complete: Desperately in Need of Music"),
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
@@ -603,61 +681,61 @@ EXPLANATION_RULES = {
         ("item", "Key Item: Banana Leaves"),
     ],
     "Radio Silence: Destroy Antenna 1": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Radio Silence: Destroy Antenna 2": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Radio Silence: Destroy Antenna 3": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "Radio Silence: Destroy Antenna 4": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
         ("radio_route",),
     ],
     "The Big Tree: Collapse Floor A": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
     ],
     "The Big Tree: Collapse Floor B": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
     ],
     "The Big Tree: Collapse Floor C": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
     ],
     "The Big Tree: Collapse Floor D": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("loc", "Quest Complete: The Bonehead's Hook"),
         ("item", "Bike Upgrade: Hook"),
         ("shotgun",),
     ],
     "Weapon Crafting Material: Magnifying Glass": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("item", "Bike Upgrade: Hook"),
     ],
     "Weapon Crafting Material: Missile": [
         ("item", "Bike Upgrade: Dash"),
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
     "Weapon Crafting Material: Rusty Spring": [("war_chapter",)],
     "Weapon Crafting Material: Titanium Plates": [
-        ("loc", "Quest Complete: A Heart for Poochie"),
+        ("flower_check",),
         ("shotgun",),
     ],
 }
@@ -692,12 +770,12 @@ def can_reach_region(state, player: int, region_name: str) -> bool:
             return False
 
 
-# v0.1.7: Match generation logic, including access to Bones after Poochie.
+# v0.1.76: Match the physical Flower-check gate used for Bones access.
 def has_shotgun_access(state, player: int) -> bool:
     return has_item(state, player, "Shotgun (Weapon)") or (
         has_item(state, player, "Blueprint: Shotgun")
         and has_item(state, player, "Weapon Crafting Material: Rusty Spring")
-        and can_reach_location(state, player, "Quest Complete: A Heart for Poochie")
+        and has_flower_check_access(state, player)
     )
 
 
@@ -711,7 +789,7 @@ def has_radio_silence_route(state, player: int) -> bool:
 def war_chapter_access(state, player: int) -> bool:
     return can_reach_location(
         state, player, "Quest Complete: Rage and Sorrow"
-    ) and can_reach_location(state, player, "Quest Complete: A Heart for Poochie")
+    ) and has_flower_check_access(state, player)
 
 
 def completed_main_quest_count(state, player: int) -> int:
@@ -737,6 +815,12 @@ def has_all_pit_access_items(state, player: int) -> bool:
 
 def evaluate_requirement(requirement: Requirement, state, player: int) -> bool:
     kind = requirement[0]
+
+    if kind == "purchase":
+        return check_available(state, player, requirement[1])
+
+    if kind == "flower_check":
+        return has_flower_check_access(state, player)
 
     if kind == "item":
         return has_item(state, player, requirement[1])
@@ -775,6 +859,12 @@ def evaluate_requirement(requirement: Requirement, state, player: int) -> bool:
 def requirement_label(requirement: Requirement) -> str:
     kind = requirement[0]
 
+    if kind == "purchase":
+        return "Previous purchase: " + requirement[1]
+
+    if kind == "flower_check":
+        return "Your vanilla Heartglaze Flower location check confirmed by server"
+
     if kind == "item":
         return requirement[1]
 
@@ -782,10 +872,10 @@ def requirement_label(requirement: Requirement) -> str:
         return requirement[1]
 
     if kind == "shotgun":
-        return "Shotgun access: direct weapon OR blueprint + Rusty Spring + A Heart for Poochie access (Bones)"
+        return "Shotgun access: direct weapon OR blueprint + Rusty Spring + confirmed vanilla Flower location check for Bones access"
 
     if kind == "war_chapter":
-        return "War chapter access: Rage and Sorrow + A Heart for Poochie"
+        return "War chapter access: Rage and Sorrow + confirmed vanilla Flower location check"
 
     if kind == "radio_route":
         return "Radio Silence route: Dash OR Carved Whale Tooth + Long Rope"
@@ -824,7 +914,7 @@ def explain_rule(world, target_name: str, state) -> list[JSONMessagePart] | None
     player = world.player
     target_name = resolve_target_name(target_name)
 
-    if target_name is None:
+    if target_name is None or not enabled_location(world, target_name):
         return None
 
     parts: list[JSONMessagePart] = [
@@ -840,7 +930,16 @@ def explain_rule(world, target_name: str, state) -> list[JSONMessagePart] | None
         )
         parts.append(text("\n"))
 
+    if target_name in RECIPE_INGREDIENTS:
+        parts.append(text("Cook a new dish at any campfire. One combination is\n"))
+        parts.append(text(RECIPE_INGREDIENTS[target_name] + "\n"))
+        parts.append(text("Logic assumes access to wasteland ingredients. AP buffs do not teach dishes."))
+        return parts
+
     requirements = EXPLANATION_RULES.get(target_name, [])
+    if target_name.startswith(("Zoot: ", "Zoey: ")):
+        requirements = shop_requirements(world, target_name)
+        parts.append(text("Native price and farmable ingredients apply.\n"))
 
     if requirements:
         parts.append(text("Location-specific requirements:\n"))

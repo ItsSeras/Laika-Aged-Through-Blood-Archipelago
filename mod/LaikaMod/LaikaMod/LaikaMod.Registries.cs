@@ -9,6 +9,514 @@ public partial class LaikaMod
         new Dictionary<string, APLocationDefinition>()
         {
             {
+                "R_B_MONEYSACKS_1",
+                new APLocationDefinition(
+                    170000L,
+                    "Zoot: Viscera Bag Upgrade 1",
+                    "R_B_MONEYSACKS_1",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_B_MONEYSACKS_2",
+                new APLocationDefinition(
+                    170001L,
+                    "Zoot: Viscera Bag Upgrade 2",
+                    "R_B_MONEYSACKS_2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_B_MONEYSACKS_3",
+                new APLocationDefinition(
+                    170002L,
+                    "Zoot: Viscera Bag Upgrade 3",
+                    "R_B_MONEYSACKS_3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_B_MONEYSACKS_4",
+                new APLocationDefinition(
+                    170003L,
+                    "Zoot: Viscera Bag Upgrade 4",
+                    "R_B_MONEYSACKS_4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_B_BIKEWEAPONS_1",
+                new APLocationDefinition(
+                    170004L,
+                    "Zoot: Weapon Slot Upgrade 1",
+                    "R_B_BIKEWEAPONS_1",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_B_BIKEWEAPONS_2",
+                new APLocationDefinition(
+                    170005L,
+                    "Zoot: Weapon Slot Upgrade 2",
+                    "R_B_BIKEWEAPONS_2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_PISTOL_LVL2",
+                new APLocationDefinition(
+                    170006L,
+                    "Zoey: Pistol Level 2",
+                    "R_WU_PISTOL_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_PISTOL_LVL3",
+                new APLocationDefinition(
+                    170007L,
+                    "Zoey: Pistol Level 3",
+                    "R_WU_PISTOL_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_PISTOL_LVL4",
+                new APLocationDefinition(
+                    170008L,
+                    "Zoey: Pistol Level 4",
+                    "R_WU_PISTOL_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_W_SHOTGUN",
+                new APLocationDefinition(
+                    170009L,
+                    "Zoey: Craft Shotgun",
+                    "R_W_SHOTGUN",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SHOTGUN_LVL2",
+                new APLocationDefinition(
+                    170010L,
+                    "Zoey: Shotgun Level 2",
+                    "R_WU_SHOTGUN_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SHOTGUN_LVL3",
+                new APLocationDefinition(
+                    170011L,
+                    "Zoey: Shotgun Level 3",
+                    "R_WU_SHOTGUN_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SHOTGUN_LVL4",
+                new APLocationDefinition(
+                    170012L,
+                    "Zoey: Shotgun Level 4",
+                    "R_WU_SHOTGUN_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_W_SNIPER",
+                new APLocationDefinition(
+                    170013L,
+                    "Zoey: Craft Sniper Rifle",
+                    "R_W_SNIPER",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SNIPER_LVL2",
+                new APLocationDefinition(
+                    170014L,
+                    "Zoey: Sniper Rifle Level 2",
+                    "R_WU_SNIPER_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SNIPER_LVL3",
+                new APLocationDefinition(
+                    170015L,
+                    "Zoey: Sniper Rifle Level 3",
+                    "R_WU_SNIPER_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_SNIPER_LVL4",
+                new APLocationDefinition(
+                    170016L,
+                    "Zoey: Sniper Rifle Level 4",
+                    "R_WU_SNIPER_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_W_UZI",
+                new APLocationDefinition(
+                    170017L,
+                    "Zoey: Craft Machine Gun",
+                    "R_W_UZI",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_UZI_LVL2",
+                new APLocationDefinition(
+                    170018L,
+                    "Zoey: Machine Gun Level 2",
+                    "R_WU_UZI_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_UZI_LVL3",
+                new APLocationDefinition(
+                    170019L,
+                    "Zoey: Machine Gun Level 3",
+                    "R_WU_UZI_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_UZI_LVL4",
+                new APLocationDefinition(
+                    170020L,
+                    "Zoey: Machine Gun Level 4",
+                    "R_WU_UZI_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_W_ROCKETLAUNCHER",
+                new APLocationDefinition(
+                    170021L,
+                    "Zoey: Craft Rocket Launcher",
+                    "R_W_ROCKETLAUNCHER",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_ROCKETLAUNCHER_LVL2",
+                new APLocationDefinition(
+                    170022L,
+                    "Zoey: Rocket Launcher Level 2",
+                    "R_WU_ROCKETLAUNCHER_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_ROCKETLAUNCHER_LVL3",
+                new APLocationDefinition(
+                    170023L,
+                    "Zoey: Rocket Launcher Level 3",
+                    "R_WU_ROCKETLAUNCHER_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_ROCKETLAUNCHER_LVL4",
+                new APLocationDefinition(
+                    170024L,
+                    "Zoey: Rocket Launcher Level 4",
+                    "R_WU_ROCKETLAUNCHER_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_W_CROSSBOW",
+                new APLocationDefinition(
+                    170025L,
+                    "Zoey: Craft Crossbow",
+                    "R_W_CROSSBOW",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_CROSSBOW_LVL2",
+                new APLocationDefinition(
+                    170026L,
+                    "Zoey: Crossbow Level 2",
+                    "R_WU_CROSSBOW_LVL2",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_CROSSBOW_LVL3",
+                new APLocationDefinition(
+                    170027L,
+                    "Zoey: Crossbow Level 3",
+                    "R_WU_CROSSBOW_LVL3",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "R_WU_CROSSBOW_LVL4",
+                new APLocationDefinition(
+                    170028L,
+                    "Zoey: Crossbow Level 4",
+                    "R_WU_CROSSBOW_LVL4",
+                    "Vendor",
+                    true
+                )
+            },
+            {
+                "T_CAMP",
+                new APLocationDefinition(
+                    171000L,
+                    "Teleport Shrine: Camp",
+                    "T_CAMP",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "COOK_COMBO_1",
+                new APLocationDefinition(173000L, "Recipe: Rice Noodle Soup", "COOK_COMBO_1", "Recipe", false)
+            },
+            {
+                "COOK_COMBO_2",
+                new APLocationDefinition(173001L, "Recipe: Grandma's Meatballs", "COOK_COMBO_2", "Recipe", false)
+            },
+            {
+                "COOK_COMBO_3",
+                new APLocationDefinition(173002L, "Recipe: Sardines Al Ajillo", "COOK_COMBO_3", "Recipe", false)
+            },
+            {
+                "COOK_MAGNET_1",
+                new APLocationDefinition(173003L, "Recipe: Vegan Tortilla", "COOK_MAGNET_1", "Recipe", false)
+            },
+            {
+                "COOK_MAGNET_2",
+                new APLocationDefinition(173004L, "Recipe: Soup and Stew Leftovers", "COOK_MAGNET_2", "Recipe", false)
+            },
+            {
+                "COOK_MAGNET_3",
+                new APLocationDefinition(173005L, "Recipe: Jackfruit Arepa", "COOK_MAGNET_3", "Recipe", false)
+            },
+            {
+                "COOK_MONEY_1",
+                new APLocationDefinition(173006L, "Recipe: Rice Sausage", "COOK_MONEY_1", "Recipe", false)
+            },
+            {
+                "COOK_MONEY_2",
+                new APLocationDefinition(173007L, "Recipe: Bean Stew", "COOK_MONEY_2", "Recipe", false)
+            },
+            {
+                "COOK_MONEY_3",
+                new APLocationDefinition(173008L, "Recipe: Bloody Spirit", "COOK_MONEY_3", "Recipe", false)
+            },
+            {
+                "COOK_PARRY_1",
+                new APLocationDefinition(173009L, "Recipe: Grilled Chillies", "COOK_PARRY_1", "Recipe", false)
+            },
+            {
+                "COOK_PARRY_2",
+                new APLocationDefinition(173010L, "Recipe: Yellow Rice", "COOK_PARRY_2", "Recipe", false)
+            },
+            {
+                "COOK_PARRY_3",
+                new APLocationDefinition(173011L, "Recipe: Croquettes", "COOK_PARRY_3", "Recipe", false)
+            },
+            {
+                "COOK_RESOURCES_1",
+                new APLocationDefinition(173012L, "Recipe: Garlic Soup", "COOK_RESOURCES_1", "Recipe", false)
+            },
+            {
+                "COOK_RESOURCES_2",
+                new APLocationDefinition(173013L, "Recipe: Rice Burger", "COOK_RESOURCES_2", "Recipe", false)
+            },
+            {
+                "COOK_RESOURCES_3",
+                new APLocationDefinition(173014L, "Recipe: Espeto", "COOK_RESOURCES_3", "Recipe", false)
+            },
+            {
+                "COOK_HEALTH",
+                new APLocationDefinition(173015L, "Recipe: Extra Spicy Taco", "COOK_HEALTH", "Recipe", false)
+            },
+            {
+                "COOK_BULLET",
+                new APLocationDefinition(173016L, "Recipe: Carajillo", "COOK_BULLET", "Recipe", false)
+            },
+            {
+                "AP_FIRST_WEAPON",
+                new APLocationDefinition(
+                    172000L,
+                    "First Weapon: Jakob",
+                    "AP_FIRST_WEAPON",
+                    "Tutorial",
+                    true
+                )
+            },
+            {
+                "T_D00_JAKOB",
+                new APLocationDefinition(
+                    171001L,
+                    "Teleport Shrine: Where Birds Lurk",
+                    "T_D00_JAKOB",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_W02",
+                new APLocationDefinition(
+                    171002L,
+                    "Teleport Shrine: Where Doom Fell",
+                    "T_W02",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_W04",
+                new APLocationDefinition(
+                    171003L,
+                    "Teleport Shrine: Where Iron Caresses the Sky",
+                    "T_W04",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_W07",
+                new APLocationDefinition(
+                    171004L,
+                    "Teleport Shrine: Ancestors - Lower",
+                    "T_W07",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_W07_TOP",
+                new APLocationDefinition(
+                    171005L,
+                    "Teleport Shrine: Ancestors - Upper",
+                    "T_W07_TOP",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D01_ENTRANCE",
+                new APLocationDefinition(
+                    171006L,
+                    "Teleport Shrine: Mines Entrance",
+                    "T_D01_ENTRANCE",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D01_LAB",
+                new APLocationDefinition(
+                    171007L,
+                    "Teleport Shrine: Mines Laboratory",
+                    "T_D01_LAB",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D02_ENTRANCE",
+                new APLocationDefinition(
+                    171008L,
+                    "Teleport Shrine: Seaport Entrance",
+                    "T_D02_ENTRANCE",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D02_LIGHTHOUSE",
+                new APLocationDefinition(
+                    171009L,
+                    "Teleport Shrine: Lighthouse",
+                    "T_D02_LIGHTHOUSE",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D03_ENTRANCE",
+                new APLocationDefinition(
+                    171010L,
+                    "Teleport Shrine: Big Tree Entrance",
+                    "T_D03_ENTRANCE",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D03_LIBRARY",
+                new APLocationDefinition(
+                    171011L,
+                    "Teleport Shrine: Big Tree Library",
+                    "T_D03_LIBRARY",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D03_TREE",
+                new APLocationDefinition(
+                    171012L,
+                    "Teleport Shrine: Big Tree Summit",
+                    "T_D03_TREE",
+                    "Shrine",
+                    true
+                )
+            },
+            {
+                "T_D04_CENTRALAREA",
+                new APLocationDefinition(
+                    171013L,
+                    "Teleport Shrine: Floating City",
+                    "T_D04_CENTRALAREA",
+                    "Shrine",
+                    true
+                )
+            },
+            {
                 "M_A_W06",
                 new APLocationDefinition(
                     100002L,
@@ -1657,14 +2165,15 @@ public partial class LaikaMod
 
         // ===== Weapons / weapon-mode-aware unlocks =====
         { 1100L, () => GetShotgunUnlockItem() },
-        { 1101L, () => GetSniperUnlockItem() },
-        { 1102L, () => GetMachineGunUnlockItem() },
+        { 1101L, () => WorldOptions.FirstWeapon == "I_W_SNIPER" ? new PendingItem(ItemKind.Weapon, "I_W_SNIPER", 1, "Sniper Rifle") : GetSniperUnlockItem() },
+        { 1102L, () => WorldOptions.FirstWeapon == "I_W_UZI" ? new PendingItem(ItemKind.Weapon, "I_W_UZI", 1, "Machine Gun") : GetMachineGunUnlockItem() },
         { 1103L, () => GetRocketLauncherUnlockItem() },
 
         // Crossbow is still direct for now
         { 1104L, () => new PendingItem(ItemKind.Weapon, "I_W_CROSSBOW", 1, "Crossbow (Weapon)") },
 
         // ===== Weapon upgrades =====
+        { 1105L, () => new PendingItem(ItemKind.Weapon, "I_W_PISTOL", 1, "Pistol") },
         { 1110L, () => new PendingItem(ItemKind.WeaponUpgrade, "I_W_SHOTGUN", 1, "Weapon Upgrade: Shotgun") },
         { 1111L, () => new PendingItem(ItemKind.WeaponUpgrade, "I_W_SNIPER", 1, "Weapon Upgrade: Sniper Rifle") },
         { 1112L, () => new PendingItem(ItemKind.WeaponUpgrade, "I_W_UZI", 1, "Weapon Upgrade: Machine Gun") },
@@ -1737,6 +2246,13 @@ public partial class LaikaMod
         { 1906L, () => new PendingItem(ItemKind.PuppyTreat, "I_UKULELE", 1, "Puppy Gift: Ukulele") },
 
         // ===== Currency =====
+        { 2120L, () => new PendingItem(ItemKind.RecipeBuff, "RANDOM_RECIPE_BUFF", 1, "Random Recipe Buff") },
+        { 2100L, () => new PendingItem(ItemKind.Capacity, "MONEYSACKS", 1, "Progressive Viscera Bag Upgrade") },
+        { 2101L, () => new PendingItem(ItemKind.Capacity, "BIKEWEAPONS", 1, "Progressive Weapon Slot Upgrade") },
+        { 2110L, () => new PendingItem(ItemKind.Currency, "VISCERA_100", 100, "Viscera x100") },
+        { 2111L, () => new PendingItem(ItemKind.Currency, "VISCERA_200", 200, "Viscera x200") },
+        { 2112L, () => new PendingItem(ItemKind.Currency, "VISCERA_400", 400, "Viscera x400") },
+        { 2113L, () => new PendingItem(ItemKind.Currency, "VISCERA_500", 500, "Viscera x500") },
         { 1907L, () => new PendingItem(ItemKind.Currency, "VISCERA_100", 300, "Viscera x300") },
 
         // ===== Ingredients =====
@@ -1859,6 +2375,20 @@ public partial class LaikaMod
 
     // ===== Display-name helpers =====
     // Resolves a known AP location definition by internal Laika identifier.
+    internal static bool LocationEnabled(APLocationDefinition definition)
+    {
+        if (definition == null) return false;
+        switch (definition.Category)
+        {
+            case "MapUnlock": return WorldOptions.MapChecks;
+            case "Cassette": return WorldOptions.CassetteChecks;
+            case "Recipe": return WorldOptions.RecipeChecks;
+            case "Shrine": return WorldOptions.TeleportShrineChecks;
+            case "Tutorial": return ShuffleStarter;
+            default: return true;
+        }
+    }
+
     internal static bool TryGetLocationDefinition(string internalId, out APLocationDefinition definition)
     {
         if (string.IsNullOrEmpty(internalId))
@@ -1867,7 +2397,10 @@ public partial class LaikaMod
             return false;
         }
 
-        return LocationDefinitionsByInternalId.TryGetValue(internalId, out definition);
+        if (LocationDefinitionsByInternalId.TryGetValue(internalId, out definition) &&
+            LocationEnabled(definition)) return true;
+        definition = null;
+        return false;
     }
 
     internal static bool TryGetLocationDefinition(long locationId, out APLocationDefinition definition)
@@ -1877,7 +2410,7 @@ public partial class LaikaMod
         foreach (var kvp in LocationDefinitionsByInternalId)
         {
             APLocationDefinition entry = kvp.Value;
-            if (entry != null && entry.LocationId == locationId)
+            if (entry != null && entry.LocationId == locationId && LocationEnabled(entry))
             {
                 definition = entry;
                 return true;

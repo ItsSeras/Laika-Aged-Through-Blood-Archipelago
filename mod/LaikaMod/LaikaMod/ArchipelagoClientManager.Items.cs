@@ -69,12 +69,11 @@ public partial class ArchipelagoClientManager
 
             if (nextIndex > allItems.Count)
             {
-                LaikaMod.LogWarning(
-                    $"AP ITEMS: saved received-item index {nextIndex} is greater than server item count {allItems.Count}. Resetting to 0."
-                );
-
-                LaikaMod.UpdateLastProcessedReceivedItemIndex(0);
-                nextIndex = 0;
+                // The server's initial item list can still be arriving. A true
+                // room change resets the cursor at login, never in the pump.
+                LaikaMod.LogWarningOccasionally("items-short",
+                    $"Items paused. Server list has {allItems.Count} entries, save has processed {nextIndex}. Waiting for sync to prevent duplicates.");
+                return;
             }
 
             if (nextIndex >= allItems.Count)
@@ -110,6 +109,14 @@ public partial class ArchipelagoClientManager
                 if (LaikaMod.TryCreatePendingItemFromApItemId(apItemId, out pendingItem))
                 {
                     pendingItem.SetApItemId(apItemId);
+                    if (pendingItem.Kind == ItemKind.Capacity)
+                    {
+                        // Store an absolute tier. Replaying a packet or restoring an
+                        // earlier native checkpoint must never stack another slot.
+                        for (int previous = 0; previous < i; previous++)
+                            if (ReadLongProperty(allItems[previous], "ItemId", "Item") == apItemId)
+                                pendingItem.AddAmount(1);
+                    }
 
                     if (LaikaMod.IsSaveTrackedConsumable(pendingItem.Kind) &&
                         !LaikaMod.TryRememberAPConsumableReceipt(pendingItem, i))
@@ -138,7 +145,7 @@ public partial class ArchipelagoClientManager
                     // which prevents old/restored items from showing fresh presentation popups.
                     pendingItem.SetReceiveMetadata(playerName, receivedLocationName);
 
-                    LaikaMod.LogInfo($"AP ITEMS: mapped AP item id {apItemId} -> {pendingItem}");
+                    if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo($"AP ITEMS: mapped AP item id {apItemId} -> {pendingItem}");
 
                     LaikaMod.EnqueueItem(pendingItem);
 
@@ -168,9 +175,9 @@ public partial class ArchipelagoClientManager
                 ReconcileImportantReceivedItems(allItems);
             }
 
-            LaikaMod.LogInfo("AP ITEMS: handing queued items to ProcessPendingItemQueue.");
+            if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo("AP ITEMS: handing queued items to ProcessPendingItemQueue.");
             LaikaMod.ProcessPendingItemQueue("AP ReceivedItems");
-            LaikaMod.LogInfo("AP ITEMS: ProcessPendingItemQueue completed.");
+            if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo("AP ITEMS: ProcessPendingItemQueue completed.");
         }
         catch (Exception ex)
         {
@@ -234,8 +241,11 @@ public partial class ArchipelagoClientManager
                 return;
             }
 
-            LaikaMod.LogInfo($"{sourceTag}: forcing AP received-item reconciliation after scene/inventory reload.");
+            if (LaikaMod.VerboseDiagnostics) LaikaMod.LogInfo($"{sourceTag}: forcing AP received-item reconciliation after scene/inventory reload.");
 
+            // Preserve the source player and one presentation for live mail during a transition.
+            if (LaikaMod.SessionState.LastProcessedReceivedItemIndex < allItems.Count)
+                PumpReceivedItems();
             ReconcileImportantReceivedItems(allItems);
             LaikaMod.ProcessPendingItemQueue(sourceTag + "/APSceneReconcile");
         }
@@ -286,15 +296,27 @@ public partial class ArchipelagoClientManager
                 }
             }
 
+            HashSet<string> maps = null;
             foreach (PendingItem expectedItem in totalsByKindAndId.Values)
             {
+                if (expectedItem.Kind == ItemKind.MapUnlock && LaikaMod.HasAPMapUnlock(expectedItem.Id))
+                {
+                    if (maps == null) maps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    maps.Add(expectedItem.Id);
+                    continue;
+                }
+                // A raw delivery (including a deferred upgrade) already in
+                // flight takes priority over its reconstructed counterpart.
+                if (LaikaMod.PendingItemQueue.Any(item => item != null &&
+                    item.Kind == expectedItem.Kind && item.Id == expectedItem.Id)) continue;
                 PendingItem missingItem;
                 if (!LaikaMod.TryBuildMissingImportantReconcileItem(expectedItem, out missingItem))
                     continue;
 
                 LaikaMod.EnqueueItem(missingItem);
-                LaikaMod.LogWarning($"AP RECONCILE: expected AP item missing from save, re-queued -> {missingItem}");
+                LaikaMod.LogInfo($"Restoring {missingItem.DisplayName} from AP history ({missingItem.Id}).");
             }
+            if (maps != null) LaikaMod.RefreshMapAreaVisuals(null, maps);
         }
         catch (Exception ex)
         {

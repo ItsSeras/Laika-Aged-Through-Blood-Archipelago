@@ -2158,5 +2158,476 @@
         "size": 24
       }
     ]
+  },
+  {
+    "name": "Zoot",
+    "sections": [
+      {
+        "name": "Zoot: Viscera Bag Upgrade 1",
+        "item_count": 1
+      },
+      {
+        "name": "Zoot: Viscera Bag Upgrade 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoot: Viscera Bag Upgrade 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoot: Viscera Bag Upgrade 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoot: Weapon Slot Upgrade 1",
+        "item_count": 1
+      },
+      {
+        "name": "Zoot: Weapon Slot Upgrade 2",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where We Live",
+        "x": 104,
+        "y": 316,
+        "size": 28
+      }
+    ]
+  },
+  {
+    "name": "Zoey",
+    "sections": [
+      {
+        "name": "Zoey: Pistol Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Pistol Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Pistol Level 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Craft Shotgun",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Shotgun Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Shotgun Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Shotgun Level 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Craft Sniper Rifle",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Sniper Rifle Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Sniper Rifle Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Sniper Rifle Level 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Craft Machine Gun",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Machine Gun Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Machine Gun Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Machine Gun Level 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Craft Rocket Launcher",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Rocket Launcher Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Rocket Launcher Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Rocket Launcher Level 4",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Craft Crossbow",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Crossbow Level 2",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Crossbow Level 3",
+        "item_count": 1
+      },
+      {
+        "name": "Zoey: Crossbow Level 4",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where We Live",
+        "x": 799,
+        "y": 360,
+        "size": 28
+      }
+    ]
+  },
+  {
+    "name": "Recipes (any campfire)",
+    "sections": [
+      {
+        "name": "Recipe: Rice Noodle Soup",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Grandma's Meatballs",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Sardines Al Ajillo",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Vegan Tortilla",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Soup and Stew Leftovers",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Jackfruit Arepa",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Rice Sausage",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Bean Stew",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Bloody Spirit",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Grilled Chillies",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Yellow Rice",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Croquettes",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Garlic Soup",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Rice Burger",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Espeto",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Extra Spicy Taco",
+        "item_count": 1
+      },
+      {
+        "name": "Recipe: Carajillo",
+        "item_count": 1
+      }
+    ],
+    "map_locations": []
+  },
+  {
+    "name": "Camp Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Camp",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where We Live",
+        "x": 1461,
+        "y": 324,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Where Birds Lurk Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Where Birds Lurk",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Birds Lurk",
+        "x": 1287,
+        "y": 293,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Where Doom Fell Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Where Doom Fell",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Doom Fell",
+        "x": 1024,
+        "y": 140,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Where Iron Caresses the Sky Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Where Iron Caresses the Sky",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Iron Caresses the Sky",
+        "x": 733,
+        "y": 127,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Ancestors - Lower Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Ancestors - Lower",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Our Ancestors Rest",
+        "x": 945,
+        "y": 745,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Ancestors - Upper Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Ancestors - Upper",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Our Ancestors Rest",
+        "x": 164,
+        "y": 275,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Mines Entrance Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Mines Entrance",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Rock Bleeds",
+        "x": 88,
+        "y": 221,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Mines Laboratory Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Mines Laboratory",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Rock Bleeds",
+        "x": 1310,
+        "y": 122,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Seaport Entrance Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Seaport Entrance",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Water Glistened",
+        "x": 4051,
+        "y": 390,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Lighthouse Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Lighthouse",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Where Water Glistened",
+        "x": 272,
+        "y": 384,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Big Tree Entrance Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Big Tree Entrance",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "The Big Tree",
+        "x": 85,
+        "y": 1192,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Big Tree Library Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Big Tree Library",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "The Big Tree",
+        "x": 1182,
+        "y": 908,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Big Tree Summit Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Big Tree Summit",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "The Big Tree",
+        "x": 1504,
+        "y": 129,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Floating City Shrine",
+    "sections": [
+      {
+        "name": "Teleport Shrine: Floating City",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Floating City",
+        "x": 2003,
+        "y": 299,
+        "size": 24
+      }
+    ]
+  },
+  {
+    "name": "Jakob's Weapon",
+    "sections": [
+      {
+        "name": "First Weapon: Jakob",
+        "item_count": 1
+      }
+    ],
+    "map_locations": [
+      {
+        "map": "Start / Tutorial Area",
+        "x": 1306,
+        "y": 296,
+        "size": 24
+      }
+    ]
   }
 ]
